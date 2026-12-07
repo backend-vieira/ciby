@@ -1,0 +1,32 @@
+# Exemplo de engagement do ciby.
+# Copie para engagement.yaml e preencha com os dados REAIS do contrato.
+# Sem authorization.authorized=true e reference preenchida, o ciby não inicia.
+
+name: cliente-acme-web-2026
+
+authorization:
+  authorized: true           # só true com autorização POR ESCRITO em mãos
+  client: "ACME S.A."
+  reference: "CONTRATO-2026-017 / ROE v2"
+  start: "2026-12-07"
+  end: "2026-12-21"          # janela de teste acordada
+  contact: "seguranca@acme.example"
+
+# O escopo é a cerca. Tudo fora disso é recusado automaticamente.
+scope:
+  domains:
+    - acme.example           # casa acme.example e *.acme.example
+    - app.acme.example
+  cidrs:
+    - 203.0.113.0/24
+  exclude_domains:
+    - vip.acme.example       # exclusões SEMPRE vencem
+  exclude_cidrs:
+    - 203.0.113.200/29       # ex.: faixa de produção crítica fora do teste
+
+# Quais níveis de risco rodam sem aprovação humana.
+# Padrão conservador de consultoria: só 'passive'.
+auto_approve:
+  - passive
+
+audit_log: audit/cliente-acme-web-2026.jsonl

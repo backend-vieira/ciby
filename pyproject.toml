@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ciby"
+version = "0.1.0"
+description = "Assistente de IA para segurança ofensiva (pentest autorizado)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+# Núcleo não tem dependências obrigatórias. Instale 'full' para config YAML + IA.
+full = ["pyyaml>=6", "anthropic>=0.40"]
+yaml = ["pyyaml>=6"]
+ai = ["anthropic>=0.40"]
+
+[project.scripts]
+ciby = "ciby.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["ciby*"]

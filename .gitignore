@@ -1,0 +1,19 @@
+# auditoria e configs reais de engagement NUNCA vão pro repositório
+audit/
+engagement.yaml
+engagement.json
+*.jsonl
+
+# segredos
+.env
+*.key
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/

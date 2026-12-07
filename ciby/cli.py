@@ -1,0 +1,116 @@
+"""CLI do ciby.
+
+Comandos:
+  ciby scope-check   -c eng.yaml <alvo>      # testa se um alvo está no escopo
+  ciby recon         -c eng.yaml <alvo>      # roda as ferramentas de recon
+  ciby verify-audit  -c eng.yaml             # revalida a cadeia de auditoria
+  ciby run           -c eng.yaml "objetivo"  # loop de IA (precisa da SDK anthropic)
+
+Flags globais:
+  --dry-run   : nada é executado; toda ação é negada no gate (só auditada)
+  --yes       : auto-aprova ações ativas (use com cautela; passivas já são auto)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from ciby.approval import ApprovalPolicy, Risk, cli_prompt, deny_all
+from ciby.config import load_config
+from ciby.engagement import Engagement
+from ciby.exceptions import ApprovalDenied, CibyError, ScopeViolation
+from ciby.tools.recon import REGISTRY
+
+
+def _build_engagement(args) -> Engagement:
+    config = load_config(args.config)
+    if args.dry_run:
+        pol = ApprovalPolicy(callback=deny_all, dry_run=True)
+    elif args.yes:
+        pol = ApprovalPolicy(
+            callback=cli_prompt,
+            auto_approve=frozenset({Risk.PASSIVE, Risk.ACTIVE}),
+        )
+    else:
+        pol = ApprovalPolicy(callback=cli_prompt)
+    return Engagement.from_config(config, approvals=pol)
+
+
+def cmd_scope_check(args) -> int:
+    eng = _build_engagement(args)
+    ok = eng.scope.is_in_scope(args.target)
+    status = "EM ESCOPO" if ok else "FORA DE ESCOPO"
+    print(f"{args.target} → {status}")
+    return 0 if ok else 2
+
+
+def cmd_recon(args) -> int:
+    eng = _build_engagement(args)
+    results = {}
+    for name, tool in REGISTRY.items():
+        try:
+            res = tool.execute(eng, args.target)
+            results[name] = {"ok": res.ok, "data": res.data, "error": res.error}
+        except ScopeViolation as exc:
+            print(f"[recusado] {exc}", file=sys.stderr)
+            return 2
+        except ApprovalDenied as exc:
+            results[name] = {"ok": False, "error": f"não aprovado: {exc}"}
+    print(json.dumps(results, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_verify_audit(args) -> int:
+    eng = _build_engagement(args)
+    ok = eng.audit.verify()
+    print("Auditoria integra: OK" if ok else "AUDITORIA ADULTERADA!")
+    return 0 if ok else 3
+
+
+def cmd_run(args) -> int:
+    from ciby.engine.orchestrator import Orchestrator
+
+    eng = _build_engagement(args)
+    orch = Orchestrator(eng, REGISTRY)
+    print(orch.run(args.objective))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="ciby", description="IA de segurança ofensiva (pentest autorizado)")
+    p.add_argument("-c", "--config", required=True, help="arquivo de engagement (yaml/json)")
+    p.add_argument("--dry-run", action="store_true", help="não executa nada; só audita")
+    p.add_argument("--yes", action="store_true", help="auto-aprova ações ativas")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sp = sub.add_parser("scope-check", help="testa se um alvo está no escopo")
+    sp.add_argument("target")
+    sp.set_defaults(func=cmd_scope_check)
+
+    sp = sub.add_parser("recon", help="roda as ferramentas de recon no alvo")
+    sp.add_argument("target")
+    sp.set_defaults(func=cmd_recon)
+
+    sp = sub.add_parser("verify-audit", help="revalida a cadeia de auditoria")
+    sp.set_defaults(func=cmd_verify_audit)
+
+    sp = sub.add_parser("run", help="loop de IA para um objetivo")
+    sp.add_argument("objective")
+    sp.set_defaults(func=cmd_run)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except CibyError as exc:
+        print(f"[erro] {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
