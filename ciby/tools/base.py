@@ -21,7 +21,7 @@ from typing import Any
 
 from ciby.approval import ApprovalRequest, Risk
 from ciby.engagement import Engagement
-from ciby.exceptions import ApprovalDenied, ScopeViolation
+from ciby.exceptions import ApprovalDenied, AuthorizationError, ScopeViolation
 
 
 @dataclass
@@ -49,6 +49,20 @@ class Tool(abc.ABC):
         self, engagement: Engagement, target: str, **params: Any
     ) -> ToolResult:
         aud = engagement.audit
+
+        # 0) janela de tempo autorizada
+        try:
+            engagement.authorization.check_window()
+        except AuthorizationError as exc:
+            aud.record(
+                action="tool.execute",
+                status="window_violation",
+                target=target,
+                tool=self.name,
+                risk=self.risk.value,
+                detail={"reason": str(exc)},
+            )
+            raise
 
         # 1) escopo
         try:

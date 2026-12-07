@@ -1,8 +1,11 @@
-# auditoria e configs reais de engagement NUNCA vão pro repositório
+# auditoria, findings e configs reais de engagement NUNCA vão pro repositório
 audit/
+findings/
 engagement.yaml
 engagement.json
+report*.md
 *.jsonl
+*.db
 
 # segredos
 .env

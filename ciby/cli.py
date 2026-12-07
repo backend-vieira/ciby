@@ -19,8 +19,10 @@ import sys
 
 from ciby.approval import ApprovalPolicy, Risk, cli_prompt, deny_all
 from ciby.config import load_config
-from ciby.engagement import Engagement
+from ciby.engagement import Authorization, Engagement
 from ciby.exceptions import ApprovalDenied, CibyError, ScopeViolation
+from ciby.findings import Finding, FindingsStore, Severity
+from ciby.report import write_report
 from ciby.tools import OSINT_TOOLS, RECON_TOOLS, REGISTRY
 
 
@@ -76,6 +78,55 @@ def cmd_verify_audit(args) -> int:
     return 0 if ok else 3
 
 
+def _store(args) -> FindingsStore:
+    config = load_config(args.config)
+    name = config.get("name", "engagement")
+    path = config.get("findings_db", f"findings/{name}.db")
+    return FindingsStore(path)
+
+
+def cmd_findings_add(args) -> int:
+    store = _store(args)
+    fid = store.add(
+        Finding(
+            title=args.title,
+            severity=Severity(args.severity),
+            target=args.target,
+            description=args.description or "",
+            evidence=args.evidence or "",
+            recommendation=args.recommendation or "",
+            cvss=args.cvss,
+            cwe=args.cwe or "",
+        )
+    )
+    print(f"finding #{fid} registrado.")
+    return 0
+
+
+def cmd_findings_list(args) -> int:
+    store = _store(args)
+    for f in store.list():
+        cvss = f" CVSS {f.cvss}" if f.cvss is not None else ""
+        print(f"#{f.id} [{f.severity.value}{cvss}] {f.title} — {f.target} ({f.status})")
+    counts = store.counts()
+    print("---", ", ".join(f"{k}:{v}" for k, v in counts.items() if v))
+    return 0
+
+
+def cmd_report(args) -> int:
+    config = load_config(args.config)
+    name = config.get("name", "engagement")
+    auth = Authorization(**(config.get("authorization", {}) or {}))
+    out = write_report(
+        args.output,
+        engagement_name=name,
+        authorization=auth,
+        store=_store(args),
+    )
+    print(f"relatório gerado: {out}")
+    return 0
+
+
 def cmd_run(args) -> int:
     from ciby.engine.orchestrator import Orchestrator
 
@@ -112,6 +163,27 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("run", help="loop de IA para um objetivo")
     sp.add_argument("objective")
     sp.set_defaults(func=cmd_run)
+
+    sp = sub.add_parser("findings-add", help="registra um finding")
+    sp.add_argument("--title", required=True)
+    sp.add_argument(
+        "--severity", required=True,
+        choices=[s.value for s in Severity],
+    )
+    sp.add_argument("--target", required=True)
+    sp.add_argument("--description")
+    sp.add_argument("--evidence")
+    sp.add_argument("--recommendation")
+    sp.add_argument("--cvss", type=float)
+    sp.add_argument("--cwe")
+    sp.set_defaults(func=cmd_findings_add)
+
+    sp = sub.add_parser("findings-list", help="lista os findings da engagement")
+    sp.set_defaults(func=cmd_findings_list)
+
+    sp = sub.add_parser("report", help="gera o relatório em Markdown")
+    sp.add_argument("-o", "--output", default="report.md")
+    sp.set_defaults(func=cmd_report)
     return p
 
 

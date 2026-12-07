@@ -9,6 +9,7 @@ de um crime.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,36 @@ class Authorization:
                 "Falta referência de autorização (contrato/ROE). Ação recusada."
             )
 
+    def window_status(self, today: date | None = None) -> str:
+        """'before' | 'active' | 'after' conforme a janela start/end.
+
+        Datas ausentes não limitam aquele lado. Formato inválido = recusa.
+        """
+        today = today or date.today()
+        try:
+            if self.start and today < date.fromisoformat(self.start):
+                return "before"
+            if self.end and today > date.fromisoformat(self.end):
+                return "after"
+        except ValueError as exc:
+            raise AuthorizationError(
+                f"Data de janela inválida (use AAAA-MM-DD): {exc}"
+            ) from exc
+        return "active"
+
+    def check_window(self, today: date | None = None) -> None:
+        status = self.window_status(today)
+        if status == "before":
+            raise AuthorizationError(
+                f"Fora da janela autorizada: a engagement começa em {self.start}. "
+                "Ação recusada."
+            )
+        if status == "after":
+            raise AuthorizationError(
+                f"Fora da janela autorizada: a engagement terminou em {self.end}. "
+                "Ação recusada."
+            )
+
 
 @dataclass
 class Engagement:
@@ -48,8 +79,9 @@ class Engagement:
     approvals: ApprovalPolicy = field(default_factory=ApprovalPolicy)
 
     def __post_init__(self) -> None:
-        # Falha cedo: sem autorização, a engagement nem existe.
+        # Falha cedo: sem autorização ou fora da janela, a engagement nem inicia.
         self.authorization.validate()
+        self.authorization.check_window()
         self.audit.record(
             action="engagement.start",
             status="ok",
