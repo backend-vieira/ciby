@@ -65,11 +65,14 @@ class Orchestrator:
         *,
         model: str = "claude-opus-4-8",
         max_steps: int = 12,
+        client: Any | None = None,
     ):
         self.engagement = engagement
         self.tools = tools
         self.model = model
         self.max_steps = max_steps
+        # client injetável facilita testes sem chamar a API de verdade.
+        self.client = client
 
     def _dispatch(self, name: str, tool_input: dict[str, Any]) -> dict[str, Any]:
         tool = self.tools.get(name)
@@ -85,16 +88,20 @@ class Orchestrator:
             return {"error": "approval_denied", "detail": str(exc)}
         return {"ok": result.ok, "data": result.data, "error": result.error}
 
-    def run(self, objective: str) -> str:
-        """Executa o loop até o modelo parar de pedir ferramentas."""
+    def _get_client(self):
+        if self.client is not None:
+            return self.client
         try:
             import anthropic
         except ImportError as exc:  # pragma: no cover
             raise RuntimeError(
                 "SDK 'anthropic' não instalada. Rode: pip install anthropic"
             ) from exc
+        return anthropic.Anthropic()
 
-        client = anthropic.Anthropic()
+    def run(self, objective: str) -> str:
+        """Executa o loop até o modelo parar de pedir ferramentas."""
+        client = self._get_client()
         schemas = [_tool_schema(t) for t in self.tools.values()]
         messages: list[dict[str, Any]] = [{"role": "user", "content": objective}]
 

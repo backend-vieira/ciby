@@ -21,7 +21,7 @@ from ciby.approval import ApprovalPolicy, Risk, cli_prompt, deny_all
 from ciby.config import load_config
 from ciby.engagement import Engagement
 from ciby.exceptions import ApprovalDenied, CibyError, ScopeViolation
-from ciby.tools.recon import REGISTRY
+from ciby.tools import OSINT_TOOLS, RECON_TOOLS, REGISTRY
 
 
 def _build_engagement(args) -> Engagement:
@@ -46,20 +46,27 @@ def cmd_scope_check(args) -> int:
     return 0 if ok else 2
 
 
-def cmd_recon(args) -> int:
-    eng = _build_engagement(args)
+def _run_tools(eng, tools, target) -> int:
     results = {}
-    for name, tool in REGISTRY.items():
+    for tool in tools:
         try:
-            res = tool.execute(eng, args.target)
-            results[name] = {"ok": res.ok, "data": res.data, "error": res.error}
+            res = tool.execute(eng, target)
+            results[tool.name] = {"ok": res.ok, "data": res.data, "error": res.error}
         except ScopeViolation as exc:
             print(f"[recusado] {exc}", file=sys.stderr)
             return 2
         except ApprovalDenied as exc:
-            results[name] = {"ok": False, "error": f"não aprovado: {exc}"}
+            results[tool.name] = {"ok": False, "error": f"não aprovado: {exc}"}
     print(json.dumps(results, indent=2, ensure_ascii=False))
     return 0
+
+
+def cmd_recon(args) -> int:
+    return _run_tools(_build_engagement(args), RECON_TOOLS, args.target)
+
+
+def cmd_osint(args) -> int:
+    return _run_tools(_build_engagement(args), OSINT_TOOLS, args.target)
 
 
 def cmd_verify_audit(args) -> int:
@@ -73,7 +80,9 @@ def cmd_run(args) -> int:
     from ciby.engine.orchestrator import Orchestrator
 
     eng = _build_engagement(args)
-    orch = Orchestrator(eng, REGISTRY)
+    config = load_config(args.config)
+    model = config.get("model") or "claude-opus-4-8"
+    orch = Orchestrator(eng, REGISTRY, model=model)
     print(orch.run(args.objective))
     return 0
 
@@ -92,6 +101,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("recon", help="roda as ferramentas de recon no alvo")
     sp.add_argument("target")
     sp.set_defaults(func=cmd_recon)
+
+    sp = sub.add_parser("osint", help="OSINT restrito ao escopo (subdomínios, vazamentos do domínio)")
+    sp.add_argument("target")
+    sp.set_defaults(func=cmd_osint)
 
     sp = sub.add_parser("verify-audit", help="revalida a cadeia de auditoria")
     sp.set_defaults(func=cmd_verify_audit)

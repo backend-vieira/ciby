@@ -43,8 +43,16 @@ então os trilhos valem para humano e IA igualmente.
 | `ciby/engagement.py` | Exige autorização; amarra escopo+auditoria+aprovação |
 | `ciby/tools/base.py` | Choke point: onde os guardrails são aplicados |
 | `ciby/tools/recon.py` | Recon em Python puro (DNS, port scan, HTTP) |
+| `ciby/tools/osint.py` | OSINT restrito ao escopo (subdomínios via CT, vazamentos do domínio) |
 | `ciby/engine/orchestrator.py` | Loop de tool-calling com a API da Claude |
 | `ciby/cli.py` | Linha de comando |
+
+### OSINT — somente por domínio autorizado
+
+As ferramentas de OSINT operam sobre o **domínio do cliente** (que passa pela
+cerca de escopo), nunca sobre uma pessoa física. **Não há** busca por CPF, nome
+ou telefone de indivíduos: isso é vigilância, não pentest, e está fora do projeto
+por decisão de design e por conformidade com a LGPD.
 
 ## Uso
 
@@ -60,13 +68,16 @@ python -m ciby.cli -c engagement.yaml scope-check google.com     # FORA
 # 3. Recon (passivo roda sozinho; ativo pede aprovação)
 python -m ciby.cli -c engagement.yaml recon app.acme.example
 
-# 4. Dry-run: não executa nada, só audita a intenção
+# 4. OSINT restrito ao escopo (subdomínios + vazamentos do domínio)
+python -m ciby.cli -c engagement.yaml osint acme.example
+
+# 5. Dry-run: não executa nada, só audita a intenção
 python -m ciby.cli -c engagement.yaml --dry-run recon app.acme.example
 
-# 5. Confira a integridade da auditoria
+# 6. Confira a integridade da auditoria
 python -m ciby.cli -c engagement.yaml verify-audit
 
-# 6. Loop de IA (requer: pip install anthropic + ANTHROPIC_API_KEY)
+# 7. Loop de IA (requer: pip install anthropic + export ANTHROPIC_API_KEY=...)
 python -m ciby.cli -c engagement.yaml run "mapeie a superfície web de app.acme.example"
 ```
 
@@ -78,10 +89,20 @@ Config em YAML requer PyYAML (`pip install pyyaml`); sem ele, use `.json`.
 python -m unittest discover -s tests -v
 ```
 
+## Integração com NotebookLM
+
+O NotebookLM não tem API pública oficial, então não há integração automática.
+O fluxo suportado é manual: o `ciby` gera os relatórios/arquivos da engagement
+e você os sobe no NotebookLM para resumir e consultar. (O módulo de relatório
+está no roadmap.)
+
 ## Roadmap
 
+- [x] IA ligada (orquestrador de tool-calling da Claude)
+- [x] OSINT restrito ao escopo (subdomínios via CT + vazamentos por domínio)
 - [ ] Banco de findings (SQLite) com severidade/CVSS e evidência
+- [ ] Geração de relatório (Markdown → PDF) — insumo para o NotebookLM
+- [ ] Verificação da janela de tempo (start/end) da engagement
 - [ ] Wrappers para nmap / nuclei / ffuf (classe `ExternalTool` + isolamento)
 - [ ] Rate limiting e controle de blast radius por alvo
-- [ ] Geração de relatório (Markdown → PDF)
 - [ ] Modo agente com fases (recon → enum → exploit → report)

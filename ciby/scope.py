@@ -20,6 +20,9 @@ def _extract_host(target: str) -> str:
     if "://" in target:
         parsed = urlparse(target)
         return (parsed.hostname or "").lower()
+    # e-mail: o host é o domínio depois do @
+    if "@" in target:
+        target = target.rsplit("@", 1)[-1]
     # host:porta (mas não IPv6 sem colchetes)
     if target.count(":") == 1 and "]" not in target:
         target = target.split(":", 1)[0]
