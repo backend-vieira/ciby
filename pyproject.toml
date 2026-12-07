@@ -11,10 +11,11 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-# Núcleo não tem dependências obrigatórias. Instale 'full' para config YAML + IA.
-full = ["pyyaml>=6", "anthropic>=0.40"]
+# Núcleo não tem dependências obrigatórias. Instale 'full' para tudo.
+full = ["pyyaml>=6", "anthropic>=0.40", "google-auth>=2", "google-auth-oauthlib>=1"]
 yaml = ["pyyaml>=6"]
 ai = ["anthropic>=0.40"]
+notebooklm = ["google-auth>=2", "google-auth-oauthlib>=1"]
 
 [project.scripts]
 ciby = "ciby.cli:main"

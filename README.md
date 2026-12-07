@@ -104,14 +104,28 @@ Restrições da API (confirme na doc oficial, pois é pre-GA):
 - Há também um **MCP remoto oficial** (`notebook.googleapis.com/mcp`) que você
   pode plugar direto no Claude Code / Cursor.
 
-```bash
-# Token OAuth com escopo https://www.googleapis.com/auth/notebook (conta pessoal)
-export CIBY_NLM_TOKEN="ya29....."
+**Login OAuth (uma vez só).** Ter o app do Gemini não basta — a API precisa de
+uma credencial OAuth do seu projeto no Google Cloud:
 
-python -m ciby.cli nlm-list                      # seus notebooks
+1. No Google Cloud, crie uma credencial OAuth do tipo **Desktop app** e baixe o
+   `client_secrets.json` (habilite a Gemini Notebook API no projeto).
+2. Autorize uma vez (abre o navegador, você clica em "permitir"):
+
+```bash
+pip install "ciby[notebooklm]"   # google-auth + google-auth-oauthlib
+python -m ciby.cli nlm-login --client-secrets client_secrets.json
+# → token salvo em ~/.ciby/nlm_token.json (renovado sozinho depois)
+```
+
+3. Pronto — agora é só pedir os notebooks que quiser:
+
+```bash
+python -m ciby.cli nlm-list                      # seus notebooks (pega os IDs)
 python -m ciby.cli nlm-sources <notebook_id>     # fontes de um notebook
 python -m ciby.cli nlm-push-report <notebook_id> https://.../relatorio.html
 ```
+
+(Alternativa sem login: `export CIBY_NLM_TOKEN="<access token>"`.)
 
 > ⚠️ A API é pre-GA: caminhos e escopo OAuth podem mudar. Confirme em
 > https://developers.google.com/notebook/reference/rest antes de usar em produção.

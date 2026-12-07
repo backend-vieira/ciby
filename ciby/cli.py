@@ -135,26 +135,41 @@ def cmd_report(args) -> int:
     return 0
 
 
-def cmd_nlm_list(args) -> int:
-    from ciby.integrations.notebooklm import client_from_env
+def _nlm_client(args):
+    """Monta o cliente: usa CIBY_NLM_TOKEN se houver, senão o token salvo."""
+    import os
 
-    nbs = client_from_env().list_notebooks()
-    print(json.dumps(nbs, indent=2, ensure_ascii=False))
+    from ciby.integrations.notebooklm import NotebookLMClient
+
+    token = os.environ.get("CIBY_NLM_TOKEN")
+    if not token:
+        from ciby.integrations.nlm_auth import DEFAULT_TOKEN_PATH, get_access_token
+
+        token = get_access_token(getattr(args, "token_file", None) or DEFAULT_TOKEN_PATH)
+    return NotebookLMClient(token)
+
+
+def cmd_nlm_login(args) -> int:
+    from ciby.integrations.nlm_auth import DEFAULT_TOKEN_PATH, login
+
+    path = login(args.client_secrets, args.token_file or DEFAULT_TOKEN_PATH)
+    print(f"login concluído. Token salvo em {path}")
+    return 0
+
+
+def cmd_nlm_list(args) -> int:
+    print(json.dumps(_nlm_client(args).list_notebooks(), indent=2, ensure_ascii=False))
     return 0
 
 
 def cmd_nlm_sources(args) -> int:
-    from ciby.integrations.notebooklm import client_from_env
-
-    srcs = client_from_env().list_sources(args.notebook_id)
+    srcs = _nlm_client(args).list_sources(args.notebook_id)
     print(json.dumps(srcs, indent=2, ensure_ascii=False))
     return 0
 
 
 def cmd_nlm_push_report(args) -> int:
-    from ciby.integrations.notebooklm import client_from_env
-
-    out = client_from_env().add_web_source(args.notebook_id, args.url)
+    out = _nlm_client(args).add_web_source(args.notebook_id, args.url)
     print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
 
@@ -217,17 +232,27 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-o", "--output", default="report.md")
     sp.set_defaults(func=cmd_report)
 
-    # NotebookLM (token OAuth em CIBY_NLM_TOKEN; não precisa de -c)
+    # NotebookLM (não precisa de -c). Faça 'nlm-login' uma vez; depois o token
+    # salvo é usado automaticamente (ou defina CIBY_NLM_TOKEN).
+    sp = sub.add_parser("nlm-login", help="autoriza o acesso ao NotebookLM (OAuth, uma vez)")
+    sp.add_argument("--client-secrets", required=True,
+                    help="client_secrets.json do Google Cloud (OAuth Desktop app)")
+    sp.add_argument("--token-file", help="onde salvar o token (padrão ~/.ciby/nlm_token.json)")
+    sp.set_defaults(func=cmd_nlm_login)
+
     sp = sub.add_parser("nlm-list", help="lista seus notebooks do NotebookLM")
+    sp.add_argument("--token-file")
     sp.set_defaults(func=cmd_nlm_list)
 
     sp = sub.add_parser("nlm-sources", help="lista as fontes de um notebook")
     sp.add_argument("notebook_id")
+    sp.add_argument("--token-file")
     sp.set_defaults(func=cmd_nlm_sources)
 
     sp = sub.add_parser("nlm-push-report", help="adiciona uma URL como fonte do notebook")
     sp.add_argument("notebook_id")
     sp.add_argument("url")
+    sp.add_argument("--token-file")
     sp.set_defaults(func=cmd_nlm_push_report)
     return p
 
