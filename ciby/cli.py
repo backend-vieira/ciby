@@ -26,7 +26,13 @@ from ciby.report import write_report
 from ciby.tools import OSINT_TOOLS, RECON_TOOLS, REGISTRY
 
 
+def _require_config(args) -> None:
+    if not getattr(args, "config", None):
+        raise CibyError("Este comando exige -c/--config (arquivo de engagement).")
+
+
 def _build_engagement(args) -> Engagement:
+    _require_config(args)
     config = load_config(args.config)
     if args.dry_run:
         pol = ApprovalPolicy(callback=deny_all, dry_run=True)
@@ -79,6 +85,7 @@ def cmd_verify_audit(args) -> int:
 
 
 def _store(args) -> FindingsStore:
+    _require_config(args)
     config = load_config(args.config)
     name = config.get("name", "engagement")
     path = config.get("findings_db", f"findings/{name}.db")
@@ -114,6 +121,7 @@ def cmd_findings_list(args) -> int:
 
 
 def cmd_report(args) -> int:
+    _require_config(args)
     config = load_config(args.config)
     name = config.get("name", "engagement")
     auth = Authorization(**(config.get("authorization", {}) or {}))
@@ -124,6 +132,30 @@ def cmd_report(args) -> int:
         store=_store(args),
     )
     print(f"relatório gerado: {out}")
+    return 0
+
+
+def cmd_nlm_list(args) -> int:
+    from ciby.integrations.notebooklm import client_from_env
+
+    nbs = client_from_env().list_notebooks()
+    print(json.dumps(nbs, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_nlm_sources(args) -> int:
+    from ciby.integrations.notebooklm import client_from_env
+
+    srcs = client_from_env().list_sources(args.notebook_id)
+    print(json.dumps(srcs, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_nlm_push_report(args) -> int:
+    from ciby.integrations.notebooklm import client_from_env
+
+    out = client_from_env().add_web_source(args.notebook_id, args.url)
+    print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
 
 
@@ -140,7 +172,7 @@ def cmd_run(args) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ciby", description="IA de segurança ofensiva (pentest autorizado)")
-    p.add_argument("-c", "--config", required=True, help="arquivo de engagement (yaml/json)")
+    p.add_argument("-c", "--config", help="arquivo de engagement (yaml/json)")
     p.add_argument("--dry-run", action="store_true", help="não executa nada; só audita")
     p.add_argument("--yes", action="store_true", help="auto-aprova ações ativas")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -184,6 +216,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("report", help="gera o relatório em Markdown")
     sp.add_argument("-o", "--output", default="report.md")
     sp.set_defaults(func=cmd_report)
+
+    # NotebookLM (token OAuth em CIBY_NLM_TOKEN; não precisa de -c)
+    sp = sub.add_parser("nlm-list", help="lista seus notebooks do NotebookLM")
+    sp.set_defaults(func=cmd_nlm_list)
+
+    sp = sub.add_parser("nlm-sources", help="lista as fontes de um notebook")
+    sp.add_argument("notebook_id")
+    sp.set_defaults(func=cmd_nlm_sources)
+
+    sp = sub.add_parser("nlm-push-report", help="adiciona uma URL como fonte do notebook")
+    sp.add_argument("notebook_id")
+    sp.add_argument("url")
+    sp.set_defaults(func=cmd_nlm_push_report)
     return p
 
 

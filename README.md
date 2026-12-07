@@ -89,20 +89,43 @@ Config em YAML requer PyYAML (`pip install pyyaml`); sem ele, use `.json`.
 python -m unittest discover -s tests -v
 ```
 
-## Integração com NotebookLM
+## Integração com NotebookLM (Gemini Notebook)
 
-O NotebookLM não tem API pública oficial, então não há integração automática.
-O fluxo suportado é manual: o `ciby` gera os relatórios/arquivos da engagement
-e você os sobe no NotebookLM para resumir e consultar. (O módulo de relatório
-está no roadmap.)
+Desde o fim de 2026 o Google oferece uma **API oficial** do Gemini Notebook
+(ex-NotebookLM), em *public preview* (pre-GA). O `ciby` traz um cliente para
+**puxar** dados (listar notebooks, ler fontes) e **empurrar** (adicionar o
+relatório como fonte).
+
+Restrições da API (confirme na doc oficial, pois é pre-GA):
+- Serviço REST `https://notebook.googleapis.com` (v1); autenticação **OAuth 2.0**
+  (não aceita API key).
+- **Somente conta pessoal** do Google — contas Workspace recebem **403**.
+- Conta que nunca acessou o NotebookLM recebe **404** ao criar notebook.
+- Há também um **MCP remoto oficial** (`notebook.googleapis.com/mcp`) que você
+  pode plugar direto no Claude Code / Cursor.
+
+```bash
+# Token OAuth com escopo https://www.googleapis.com/auth/notebook (conta pessoal)
+export CIBY_NLM_TOKEN="ya29....."
+
+python -m ciby.cli nlm-list                      # seus notebooks
+python -m ciby.cli nlm-sources <notebook_id>     # fontes de um notebook
+python -m ciby.cli nlm-push-report <notebook_id> https://.../relatorio.html
+```
+
+> ⚠️ A API é pre-GA: caminhos e escopo OAuth podem mudar. Confirme em
+> https://developers.google.com/notebook/reference/rest antes de usar em produção.
+> O cliente foi feito com camada HTTP injetável e testado sem rede/token.
 
 ## Roadmap
 
 - [x] IA ligada (orquestrador de tool-calling da Claude)
 - [x] OSINT restrito ao escopo (subdomínios via CT + vazamentos por domínio)
-- [ ] Banco de findings (SQLite) com severidade/CVSS e evidência
-- [ ] Geração de relatório (Markdown → PDF) — insumo para o NotebookLM
-- [ ] Verificação da janela de tempo (start/end) da engagement
+- [x] Banco de findings (SQLite) com severidade/CVSS e evidência
+- [x] Geração de relatório (Markdown) — insumo para o NotebookLM
+- [x] Verificação da janela de tempo (start/end) da engagement
+- [x] Integração NotebookLM (pull/push via API oficial)
+- [ ] Conversão do relatório Markdown → PDF
 - [ ] Wrappers para nmap / nuclei / ffuf (classe `ExternalTool` + isolamento)
 - [ ] Rate limiting e controle de blast radius por alvo
 - [ ] Modo agente com fases (recon → enum → exploit → report)
