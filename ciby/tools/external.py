@@ -21,7 +21,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 from typing import Any, Callable
 
-from ciby.approval import Risk
+from ciby.approval import Noise, Risk
 from ciby.findings import Finding, Severity
 from ciby.scope import _extract_host
 from ciby.tools.base import AutoFindingsTool, Tool
@@ -147,6 +147,7 @@ class NmapScan(ExternalTool):
     name = "nmap_scan"
     binary = "nmap"
     risk = Risk.ACTIVE
+    noise = Noise.HIGH  # muitas sondas em várias portas/serviços
     description = "Varredura de portas e serviços (nmap -sV). Sem scripts perigosos."
     timeout = 600.0
 
@@ -193,6 +194,7 @@ class NucleiScan(ExternalTool):
     name = "nuclei_scan"
     binary = "nuclei"
     risk = Risk.ACTIVE
+    noise = Noise.HIGH  # centenas de requisições com assinaturas conhecidas de WAF/IDS
     description = "Detecção de vulnerabilidades (nuclei). Exclui templates destrutivos."
     timeout = 900.0
 
@@ -252,6 +254,7 @@ class GobusterDir(ExternalTool):
     name = "gobuster_dir"
     binary = "gobuster"
     risk = Risk.ACTIVE
+    noise = Noise.HIGH  # centenas/milhares de requisições, muitos 404 — bate rate-limit de WAF fácil
     description = "Descoberta de diretórios/arquivos (gobuster dir). Requer wordlist."
     timeout = 600.0
 

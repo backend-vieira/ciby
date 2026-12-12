@@ -22,6 +22,20 @@ class Risk(str, Enum):
     INTRUSIVE = "intrusive"
 
 
+class Noise(str, Enum):
+    """Quão provável é a ação disparar IDS/IPS/WAF/SIEM do alvo.
+
+    Independente de ``Risk`` (que mede impacto/reversibilidade): uma ação
+    pode ser de baixo risco mas muito ruidosa (ex.: gobuster, com centenas de
+    404), ou de alto risco mas discreta. ``MEDIUM``/``HIGH`` disparam um
+    alerta visível antes de rodar (ver ``ciby.console.alert_noise``).
+    """
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
 @dataclass(frozen=True)
 class ApprovalRequest:
     tool: str

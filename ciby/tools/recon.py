@@ -17,7 +17,7 @@ import ssl
 from typing import Any
 from urllib.parse import urlparse
 
-from ciby.approval import Risk
+from ciby.approval import Noise, Risk
 from ciby.scope import _extract_host
 from ciby.tools.base import Tool
 
@@ -49,6 +49,7 @@ class DNSLookup(Tool):
 class PortScan(Tool):
     name = "port_scan"
     risk = Risk.ACTIVE
+    noise = Noise.MEDIUM  # conecta em cada porta; IDS de rede pode notar
     description = "TCP connect scan em uma lista curta de portas comuns."
 
     def _run(

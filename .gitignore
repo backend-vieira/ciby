@@ -1,6 +1,7 @@
-# auditoria, findings e configs reais de engagement NUNCA vão pro repositório
+# auditoria, findings, caderno e configs reais de engagement NUNCA vão pro repositório
 audit/
 findings/
+notebook/
 engagement.yaml
 engagement.json
 report*.md

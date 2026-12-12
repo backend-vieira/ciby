@@ -81,6 +81,38 @@ rate_limit:
 
 Sem essa seção, não há limite (compatível com o comportamento anterior).
 
+### Visibilidade em tempo real: console, caderno de campo e alertas de ruído
+
+Durante o ataque, três coisas ficam visíveis ao vivo (tudo isso vai para
+`stderr`, nunca para `stdout` — a saída JSON de scripts continua limpa):
+
+- **Vulnerabilidades em destaque** (`ciby/console.py`): toda ferramenta que
+  implementa `to_findings()` (nuclei, CVE lookup, sqlmap, XSS, SSRF,
+  pós-exploração) imprime um bloco colorido por severidade assim que a
+  vulnerabilidade é descoberta — não é preciso esperar o relatório final.
+- **Caderno de campo** (`ciby/notebook.py`): um arquivo Markdown que cresce
+  sozinho, linha por linha, com timestamp, registrando cada passo executado
+  (ferramenta, alvo, risco, resultado) e cada vulnerabilidade encontrada, com
+  detalhes completos. É diferente do log de auditoria (encadeado por hash,
+  para prova de integridade) e do relatório final (polido, gerado sob
+  demanda) — serve para acompanhar com `tail -f` durante o trabalho, e também
+  como fonte para o NotebookLM. Ligado por padrão em `notebook/<nome>.md`;
+  desative com `notebook: false` no `engagement.yaml`, ou dê um caminho
+  customizado com `notebook: caminho/arquivo.md`.
+- **Alerta de ruído** (`Noise` em `ciby/approval.py`): cada ferramenta tem,
+  além do `Risk` (impacto), um nível de `Noise` (chance de disparar
+  detecção — IDS/IPS/WAF/SIEM/EDR no alvo), independente um do outro. Antes
+  do prompt de aprovação, se o `Noise` for `MEDIUM` ou `HIGH` (ex.: nmap,
+  nuclei, gobuster, sqlmap, pós-exploração — todos `HIGH`; XSS/SSRF
+  `MEDIUM`), aparece um aviso bem visível avisando que aquela ação pode
+  acionar o alarme do ambiente monitorado, antes de você confirmar.
+
+O banco de findings (`findings_db`) e o caderno (`notebook`) agora são
+ligados **por padrão** ao construir a engagement (`Engagement.from_config`),
+igual já acontecia com o log de auditoria — nenhuma linha extra é mais
+necessária na CLI nem no orquestrador de IA para registrar e mostrar o que
+foi descoberto.
+
 ### Pós-exploração — o que foi deliberadamente deixado de fora
 
 `postexploit_probe` opera sobre um host **já comprometido** (foothold) via SSH,
@@ -221,6 +253,10 @@ python -m ciby.cli nlm-push-report <notebook_id> https://.../relatorio.html
 - [x] Isolamento em container Docker para scanners/exploração (`--docker`)
 - [x] Rate limiting / controle de blast radius por alvo (opt-in via config)
 - [x] Pós-exploração (assumed breach): privesc/persistência/lateral — allowlist
+- [x] Vulnerabilidades em destaque no console durante o ataque (`ciby/console.py`)
+- [x] Caderno de campo: registro automático e ao vivo de passos e findings (`ciby/notebook.py`)
+- [x] Alerta de ruído (`Noise`) antes de ações que podem disparar IDS/IPS/WAF/SIEM
+- [x] Findings e caderno ligados por padrão em `Engagement.from_config` (antes só a CLI amarrava o banco de findings manualmente — o orquestrador de IA nunca via os próprios achados)
       fixa de comandos, nunca comando arbitrário; exige --confirm E
       --acknowledge-foothold além da aprovação humana
 - [ ] Modo agente com fases (recon → enum → exploit → report), orquestrando

@@ -81,6 +81,8 @@ class Engagement:
     findings: Any = None
     #: limitador de taxa opcional; se definido, controla o blast radius por alvo
     rate_limiter: Any = None
+    #: caderno de campo opcional; se definido, registra passos e achados ao vivo
+    notebook: Any = None
 
     def __post_init__(self) -> None:
         # Falha cedo: sem autorização ou fora da janela, a engagement nem inicia.
@@ -118,6 +120,29 @@ class Engagement:
         from ciby.ratelimit import RateLimiter
 
         limiter = RateLimiter.from_dict(config.get("rate_limit"))
+
+        # caderno de campo: ligado por padrão (ao contrário do rate limiter,
+        # que é opt-in) — registra passos e achados ao vivo durante o trabalho.
+        # Desligue com `notebook: false` no config.
+        notebook = None
+        nb_cfg = config.get("notebook", True)
+        if nb_cfg is not False:
+            from ciby.notebook import EngagementNotebook
+
+            nb_path = nb_cfg if isinstance(nb_cfg, str) else f"notebook/{name}.md"
+            notebook = EngagementNotebook(nb_path, engagement_name=name)
+
+        # banco de findings: também ligado por padrão — sem isso, nenhuma
+        # ferramenta (incluindo a IA via `ciby run`) consegue registrar nem
+        # mostrar vulnerabilidades automaticamente. Desligue com `findings: false`.
+        findings = None
+        fd_cfg = config.get("findings_db", True)
+        if fd_cfg is not False:
+            from ciby.findings import FindingsStore
+
+            fd_path = fd_cfg if isinstance(fd_cfg, str) else f"findings/{name}.db"
+            findings = FindingsStore(fd_path)
+
         return cls(
             name=name,
             scope=scope,
@@ -125,4 +150,6 @@ class Engagement:
             audit=audit,
             approvals=pol,
             rate_limiter=limiter,
+            notebook=notebook,
+            findings=findings,
         )

@@ -89,7 +89,7 @@ def _docker_runner(args):
 
 def cmd_scan(args) -> int:
     eng = _build_engagement(args)
-    eng.findings = _store(args)  # scanners registram achados automaticamente
+    # eng.findings já vem pronto de _build_engagement (Engagement.from_config)
     runner = _docker_runner(args)
     jobs: list[tuple] = [
         (NmapScan(runner=runner), {"top_ports": args.top_ports}),
@@ -132,7 +132,7 @@ def cmd_exploit_sqli(args) -> int:
         return 2
 
     eng = _build_engagement(args)
-    eng.findings = _store(args)
+    # eng.findings já vem pronto de _build_engagement
     try:
         res = SqlmapScan(runner=_docker_runner(args)).execute(
             eng, args.target,
@@ -158,7 +158,7 @@ def cmd_exploit_xss(args) -> int:
     if not _require_exploit_confirm(args):
         return 2
     eng = _build_engagement(args)
-    eng.findings = _store(args)
+    # eng.findings já vem pronto de _build_engagement
     try:
         res = XSSProbe().execute(eng, args.target, param=args.param)
     except ScopeViolation as exc:
@@ -178,7 +178,7 @@ def cmd_exploit_ssrf(args) -> int:
     if not _require_exploit_confirm(args):
         return 2
     eng = _build_engagement(args)
-    eng.findings = _store(args)
+    # eng.findings já vem pronto de _build_engagement
     try:
         res = SSRFProbe().execute(eng, args.target, param=args.param)
     except ScopeViolation as exc:
@@ -209,7 +209,7 @@ def cmd_postexploit(args) -> int:
         return 2
 
     eng = _build_engagement(args)
-    eng.findings = _store(args)
+    # eng.findings já vem pronto de _build_engagement
     try:
         res = PostExploitProbe(runner=_docker_runner(args)).execute(
             eng, args.host,
@@ -233,7 +233,7 @@ def cmd_vuln_scan(args) -> int:
     from ciby.tools.vulnscan import CVELookup, NVDProvider
 
     eng = _build_engagement(args)
-    eng.findings = _store(args)
+    # eng.findings já vem pronto de _build_engagement
     provider = NVDProvider(api_key=os.environ.get("CIBY_NVD_API_KEY"))
     tool = CVELookup(provider=provider)
     try:

@@ -21,7 +21,8 @@ import abc
 from dataclasses import dataclass, field
 from typing import Any
 
-from ciby.approval import ApprovalRequest, Risk
+from ciby import console
+from ciby.approval import ApprovalRequest, Noise, Risk
 from ciby.engagement import Engagement
 from ciby.exceptions import ApprovalDenied, AuthorizationError, ScopeViolation
 from ciby.ratelimit import RateLimitExceeded
@@ -41,6 +42,8 @@ class Tool(abc.ABC):
     name: str = "tool"
     #: nível de risco — define se precisa de aprovação humana
     risk: Risk = Risk.ACTIVE
+    #: nível de ruído — quão provável é disparar IDS/IPS/WAF/SIEM do alvo
+    noise: Noise = Noise.LOW
     #: descrição curta (também vira a descrição no schema do LLM)
     description: str = ""
 
@@ -96,6 +99,15 @@ class Tool(abc.ABC):
                 )
                 raise
 
+        # 1c) alerta de ruído — ANTES do pedido de aprovação, para informar a decisão
+        if self.noise in (Noise.MEDIUM, Noise.HIGH):
+            console.alert_noise(self.name, target, self.noise, self.description)
+            if engagement.notebook is not None:
+                engagement.notebook.log_alert(
+                    tool=self.name, target=target, noise=self.noise.value,
+                    message=self.description,
+                )
+
         # 2) aprovação
         req = ApprovalRequest(
             tool=self.name,
@@ -143,8 +155,19 @@ class Tool(abc.ABC):
                 risk=self.risk.value,
                 detail={"error": repr(exc)},
             )
+            if engagement.notebook is not None:
+                engagement.notebook.log_step(
+                    tool=self.name, target=target, risk=self.risk.value,
+                    status="error", detail=str(exc)[:200],
+                )
             return ToolResult(
                 tool=self.name, target=target, ok=False, error=str(exc)
+            )
+
+        if engagement.notebook is not None:
+            engagement.notebook.log_step(
+                tool=self.name, target=target, risk=self.risk.value,
+                status="ok", detail=str(_summarize(data))[:200],
             )
 
         aud.record(
@@ -177,6 +200,10 @@ class AutoFindingsTool(Tool):
             for f in self.to_findings(target, res.data):
                 store.add(f)
                 recorded += 1
+                # vulnerabilidade bem visível na hora, + registro no caderno
+                console.show_finding(f)
+                if engagement.notebook is not None:
+                    engagement.notebook.log_finding(f)
             if recorded:
                 res.data = {**res.data, "findings_recorded": recorded}
         return res
