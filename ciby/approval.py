@@ -59,11 +59,24 @@ def deny_all(request: ApprovalRequest) -> bool:
 
 @dataclass
 class ApprovalPolicy:
-    """Decide se uma ação precisa de aprovação humana e a obtém."""
+    """Decide se uma ação precisa de aprovação humana e a obtém.
+
+    ``Risk.INTRUSIVE`` NUNCA pode ser auto-aprovado — nem por engano num
+    ``engagement.yaml`` mal escrito, nem por flag de CLI. Isso é reforçado em
+    ``__post_init__``, não por convenção de quem monta o auto_approve.
+    """
 
     callback: ApprovalCallback = cli_prompt
     auto_approve: frozenset[Risk] = frozenset({Risk.PASSIVE})
     dry_run: bool = False
+
+    def __post_init__(self) -> None:
+        if Risk.INTRUSIVE in self.auto_approve:
+            raise ValueError(
+                "Risk.INTRUSIVE não pode estar em auto_approve. Ações "
+                "intrusivas (exploração) sempre exigem aprovação humana "
+                "explícita, sem exceção."
+            )
 
     def requires_human(self, risk: Risk) -> bool:
         return risk not in self.auto_approve

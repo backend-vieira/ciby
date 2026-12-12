@@ -102,6 +102,39 @@ def cmd_scan(args) -> int:
     return 0
 
 
+def cmd_exploit_sqli(args) -> int:
+    from ciby.tools.exploit import SqlmapScan
+
+    if not args.confirm:
+        print(
+            "[recusado] Esta é uma ação de EXPLORAÇÃO ATIVA (injeta payloads "
+            "reais no alvo). Confirme que tem autorização explícita para "
+            "exploração (não só detecção) com --confirm.",
+            file=sys.stderr,
+        )
+        return 2
+
+    eng = _build_engagement(args)
+    eng.findings = _store(args)
+    try:
+        res = SqlmapScan().execute(
+            eng, args.target,
+            data=args.data or "",
+            dump_table=args.dump_table or "",
+            risk_level=args.risk_level,
+            level=args.level,
+        )
+    except ScopeViolation as exc:
+        print(f"[recusado] {exc}", file=sys.stderr)
+        return 2
+    except ApprovalDenied as exc:
+        print(f"[não aprovado] {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"ok": res.ok, "data": res.data, "error": res.error},
+                     indent=2, ensure_ascii=False))
+    return 0
+
+
 def cmd_vuln_scan(args) -> int:
     import os
 
@@ -257,6 +290,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--severity", default="low,medium,high,critical", help="nuclei: severidades")
     sp.add_argument("--wordlist", help="ativa gobuster dir com esta wordlist")
     sp.set_defaults(func=cmd_scan)
+
+    sp = sub.add_parser("exploit-sqli", help="EXPLORAÇÃO ATIVA de SQLi (sqlmap); sempre pede aprovação humana")
+    sp.add_argument("target")
+    sp.add_argument("--data", default="", help="corpo POST (ex.: 'user=a&pass=b')")
+    sp.add_argument("--dump-table", help="extrai dados desta tabela (op-in explícito)")
+    sp.add_argument("--risk-level", type=int, default=1, help="1-2, capado (padrão 1)")
+    sp.add_argument("--level", type=int, default=1, help="1-3, capado (padrão 1)")
+    sp.add_argument("--confirm", action="store_true",
+                    help="confirma que você tem autorização para EXPLORAÇÃO ativa")
+    sp.set_defaults(func=cmd_exploit_sqli)
 
     sp = sub.add_parser("vuln-scan", help="correlaciona serviço (produto+versão) com CVEs via NVD")
     sp.add_argument("target")

@@ -46,6 +46,7 @@ então os trilhos valem para humano e IA igualmente.
 | `ciby/tools/osint.py` | OSINT restrito ao escopo (subdomínios via CT, vazamentos do domínio) |
 | `ciby/tools/external.py` | Scanners de pentest (nmap, nuclei, gobuster) com segurança embutida |
 | `ciby/tools/vulnscan.py` | Correlação de serviços (nmap) com CVEs conhecidos (NVD) |
+| `ciby/tools/exploit.py` | Exploração ativa (sqlmap). Sempre `Risk.INTRUSIVE` — aprovação humana obrigatória, sem exceção |
 | `ciby/engine/orchestrator.py` | Loop de tool-calling com a API da Claude |
 | `ciby/cli.py` | Linha de comando |
 
@@ -81,6 +82,10 @@ python -m ciby.cli -c engagement.yaml scan app.acme.example --wordlist /usr/shar
 # 4c. Correlação de CVE (NVD) a partir de um serviço identificado (ex.: pelo nmap)
 #     opcional: export CIBY_NVD_API_KEY=... para limite maior de requisições
 python -m ciby.cli -c engagement.yaml vuln-scan app.acme.example --product nginx --version 1.20.0
+
+# 4d. Exploração ativa de SQLi — EXIGE --confirm E aprovação humana no terminal,
+#     SEMPRE, mesmo com --yes (Risk.INTRUSIVE nunca é auto-aprovado, por design)
+python -m ciby.cli -c engagement.yaml exploit-sqli "https://app.acme.example/busca?id=1" --confirm
 
 # 5. Dry-run: não executa nada, só audita a intenção
 python -m ciby.cli -c engagement.yaml --dry-run recon app.acme.example
@@ -153,7 +158,8 @@ python -m ciby.cli nlm-push-report <notebook_id> https://.../relatorio.html
 - [x] Scanners externos (nmap, nuclei, gobuster) com segurança embutida
 - [x] Auto-registro de findings a partir do nuclei
 - [x] Correlação de CVE por serviço (NVD) com auto-registro de findings
+- [x] Exploração ativa de SQLi (sqlmap) sob aprovação intrusiva obrigatória
 - [ ] Conversão do relatório Markdown → PDF
 - [ ] Isolamento em container + rate limiting por alvo
-- [ ] Wrappers de exploração (ex.: sqlmap) sob aprovação intrusiva
+- [ ] Mais wrappers de exploração (ex.: XSS, SSRF) sob o mesmo gate intrusivo
 - [ ] Modo agente com fases (recon → enum → exploit → report)
