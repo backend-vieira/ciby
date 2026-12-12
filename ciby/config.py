@@ -14,13 +14,22 @@ from typing import Any
 def load_config(path: str | Path) -> dict[str, Any]:
     p = Path(path)
     text = p.read_text(encoding="utf-8")
-    if p.suffix in (".yaml", ".yml"):
+    is_yaml = p.suffix in (".yaml", ".yml")
+    return parse_config(text, yaml=is_yaml)
+
+
+def parse_config(text: str, *, yaml: bool = True) -> dict[str, Any]:
+    """Faz o parse de um texto de config (sem passar por arquivo) — usado
+    pelo studio, que recebe o conteúdo via HTTP em vez de um caminho.
+
+    ``yaml=True`` (padrão) tenta PyYAML primeiro; JSON é um subconjunto de
+    YAML, então isso também cobre texto JSON. Sem PyYAML instalado, ou com
+    ``yaml=False``, cai para ``json.loads``.
+    """
+    if yaml:
         try:
-            import yaml
-        except ImportError as exc:  # pragma: no cover
-            raise RuntimeError(
-                "Config em YAML requer PyYAML (pip install pyyaml) "
-                "ou use um arquivo .json."
-            ) from exc
-        return yaml.safe_load(text) or {}
+            import yaml as _yaml
+        except ImportError:
+            return json.loads(text)
+        return _yaml.safe_load(text) or {}
     return json.loads(text)

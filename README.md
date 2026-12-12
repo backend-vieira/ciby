@@ -51,6 +51,8 @@ então os trilhos valem para humano e IA igualmente.
 | `ciby/ratelimit.py` | Rate limiting / controle de blast radius por alvo (opt-in via config) |
 | `ciby/report_pdf.py` | Relatório em PDF (mesma estrutura do Markdown), via reportlab |
 | `ciby/engine/orchestrator.py` | Loop de tool-calling com a API da Claude |
+| `ciby/events.py` | Barramento de eventos em processo (usado pelo studio) |
+| `ciby/studio/` | Painel web local (FastAPI) — mesma casca sobre os mesmos guardrails |
 | `ciby/cli.py` | Linha de comando |
 
 ### Isolamento em container (Docker)
@@ -130,6 +132,39 @@ As ferramentas de OSINT operam sobre o **domínio do cliente** (que passa pela
 cerca de escopo), nunca sobre uma pessoa física. **Não há** busca por CPF, nome
 ou telefone de indivíduos: isso é vigilância, não pentest, e está fora do projeto
 por decisão de design e por conformidade com a LGPD.
+
+## Studio (painel web local)
+
+Em vez de digitar cada comando, dá para rodar tudo por um dashboard no navegador:
+configurar a engagement, disparar as 6 fases com um clique, ver vulnerabilidades e
+o caderno de campo ao vivo, aprovar/negar ações pela tela em vez do terminal, e
+conversar com o orquestrador de IA — tudo numa aba só.
+
+```bash
+pip install 'ciby[studio]'   # extra opcional: fastapi + uvicorn
+python -m ciby.cli studio    # abre em http://127.0.0.1:8765
+```
+
+Pontos de projeto:
+- **É uma casca, não um motor novo**: toda ação do studio chama exatamente o
+  mesmo `Tool.execute()` que a CLI usa — mesmo escopo, mesma auditoria, mesmo
+  `Risk`/`Noise`, mesmo caderno. `Risk.INTRUSIVE` continua travado em
+  `ApprovalPolicy`, não importa por onde a chamada entrou.
+- **A engagement se carrega pela própria tela** (cole o conteúdo do
+  `engagement.yaml`/`.json`), não pela flag `-c` — o studio não lê arquivo de
+  config do disco por conta própria.
+- **Fila de aprovação em vez de prompt de terminal**: uma ação de risco
+  ATIVO/INTRUSIVO fica parada (a thread da ação trava) até você clicar
+  Aprovar/Negar na aba "Aprovações" — ela aparece lá e some de lá, em tempo
+  real, via WebSocket (`/ws/events`).
+- **Tudo roda em background**: cada ação dispara um job numa thread separada
+  e devolve na hora; o progresso (passo iniciado, alerta de ruído, achado,
+  aprovação pendente/decidida, job concluído) chega pelo mesmo WebSocket —
+  por isso a tela de Vulnerabilidades e o Caderno se atualizam sozinhos.
+- **Local, sem autenticação própria**: por padrão escuta só em `127.0.0.1`.
+  Esta ferramenta executa ações de pentest reais — nunca exponha `--host` numa
+  rede sem colocar autenticação/TLS na frente (proxy, túnel SSH, VPN).
+- Frontend em HTML/CSS/JS puros (`ciby/studio/static/`), sem build step.
 
 ## Uso
 
@@ -257,7 +292,9 @@ python -m ciby.cli nlm-push-report <notebook_id> https://.../relatorio.html
 - [x] Caderno de campo: registro automático e ao vivo de passos e findings (`ciby/notebook.py`)
 - [x] Alerta de ruído (`Noise`) antes de ações que podem disparar IDS/IPS/WAF/SIEM
 - [x] Findings e caderno ligados por padrão em `Engagement.from_config` (antes só a CLI amarrava o banco de findings manualmente — o orquestrador de IA nunca via os próprios achados)
-      fixa de comandos, nunca comando arbitrário; exige --confirm E
-      --acknowledge-foothold além da aprovação humana
+- [x] Studio: painel web local (`ciby studio`, extra `pip install 'ciby[studio]'`) —
+      as 6 fases por clique, vulnerabilidades e caderno ao vivo, fila de
+      aprovação humana pela tela, chat com o orquestrador de IA; tudo sobre os
+      mesmos guardrails do core via `ciby/events.py`
 - [ ] Modo agente com fases (recon → enum → exploit → report), orquestrando
       as 6 fases automaticamente a partir de um objetivo em linguagem natural

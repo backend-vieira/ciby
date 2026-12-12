@@ -8,6 +8,7 @@ vira o relatório do cliente.
 from __future__ import annotations
 
 import sqlite3
+import threading
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -69,30 +70,40 @@ CREATE TABLE IF NOT EXISTS findings (
 
 
 class FindingsStore:
+    """Thread-safe: o studio chama o mesmo ``FindingsStore`` de threads
+    diferentes (a thread da requisição HTTP e as threads de job em
+    background), então a conexão sqlite3 precisa de ``check_same_thread=False``
+    + um lock próprio serializando o acesso (sqlite3 não garante uso
+    concorrente seguro da mesma conexão entre threads)."""
+
     def __init__(self, path: str | Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(self.path))
+        self._lock = threading.Lock()
+        self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
-        self._conn.executescript(_SCHEMA)
-        self._conn.commit()
+        with self._lock:
+            self._conn.executescript(_SCHEMA)
+            self._conn.commit()
 
     def add(self, finding: Finding) -> int:
-        cur = self._conn.execute(
-            """INSERT INTO findings
-               (title, severity, target, description, evidence,
-                recommendation, cvss, cwe, status, created_at)
-               VALUES (:title, :severity, :target, :description, :evidence,
-                       :recommendation, :cvss, :cwe, :status, :created_at)""",
-            finding.to_row(),
-        )
-        self._conn.commit()
-        return int(cur.lastrowid)
+        with self._lock:
+            cur = self._conn.execute(
+                """INSERT INTO findings
+                   (title, severity, target, description, evidence,
+                    recommendation, cvss, cwe, status, created_at)
+                   VALUES (:title, :severity, :target, :description, :evidence,
+                           :recommendation, :cvss, :cwe, :status, :created_at)""",
+                finding.to_row(),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid)
 
     def list(self) -> list[Finding]:
-        rows = self._conn.execute(
-            "SELECT * FROM findings ORDER BY id"
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM findings ORDER BY id"
+            ).fetchall()
         out = []
         for r in rows:
             d = dict(r)
@@ -109,4 +120,5 @@ class FindingsStore:
         return c
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()

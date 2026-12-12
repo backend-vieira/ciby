@@ -12,14 +12,18 @@ dependencies = []
 
 [project.optional-dependencies]
 # Núcleo não tem dependências obrigatórias. Instale 'full' para tudo.
-full = ["pyyaml>=6", "anthropic>=0.40", "google-auth>=2", "google-auth-oauthlib>=1", "reportlab>=4"]
+full = ["pyyaml>=6", "anthropic>=0.40", "google-auth>=2", "google-auth-oauthlib>=1", "reportlab>=4", "fastapi>=0.110", "uvicorn[standard]>=0.30"]
 yaml = ["pyyaml>=6"]
 ai = ["anthropic>=0.40"]
 notebooklm = ["google-auth>=2", "google-auth-oauthlib>=1"]
 pdf = ["reportlab>=4"]
+studio = ["fastapi>=0.110", "uvicorn[standard]>=0.30"]
 
 [project.scripts]
 ciby = "ciby.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["ciby*"]
+
+[tool.setuptools.package-data]
+"ciby.studio" = ["static/*"]

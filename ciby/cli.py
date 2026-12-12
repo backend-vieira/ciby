@@ -357,6 +357,18 @@ def cmd_run(args) -> int:
     return 0
 
 
+def cmd_studio(args) -> int:
+    try:
+        from ciby.studio.app import run_studio
+    except ImportError as exc:
+        raise CibyError(
+            "O studio precisa do extra 'studio' (fastapi + uvicorn). "
+            "Instale com: pip install 'ciby[studio]'"
+        ) from exc
+    run_studio(host=args.host, port=args.port)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ciby", description="IA de segurança ofensiva (pentest autorizado)")
     p.add_argument("-c", "--config", help="arquivo de engagement (yaml/json)")
@@ -487,6 +499,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("url")
     sp.add_argument("--token-file")
     sp.set_defaults(func=cmd_nlm_push_report)
+
+    sp = sub.add_parser(
+        "studio",
+        help="abre o painel web local (dashboard) — carregue a engagement por lá, não por -c",
+    )
+    sp.add_argument("--host", default="127.0.0.1",
+                    help="endereço de escuta (padrão: 127.0.0.1 — não exponha em rede sem autenticação)")
+    sp.add_argument("--port", type=int, default=8765)
+    sp.set_defaults(func=cmd_studio)
     return p
 
 

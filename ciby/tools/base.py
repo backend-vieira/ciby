@@ -68,6 +68,11 @@ class Tool(abc.ABC):
                 risk=self.risk.value,
                 detail={"reason": str(exc)},
             )
+            if engagement.events is not None:
+                engagement.events.publish(
+                    "refused", tool=self.name, target=target,
+                    reason="window_violation", detail=str(exc),
+                )
             raise
 
         # 1) escopo
@@ -82,6 +87,11 @@ class Tool(abc.ABC):
                 risk=self.risk.value,
                 detail={"reason": str(exc)},
             )
+            if engagement.events is not None:
+                engagement.events.publish(
+                    "refused", tool=self.name, target=target,
+                    reason="scope_violation", detail=str(exc),
+                )
             raise
 
         # 1b) rate limit / blast radius (opcional — só se configurado)
@@ -97,6 +107,11 @@ class Tool(abc.ABC):
                     risk=self.risk.value,
                     detail={"reason": str(exc)},
                 )
+                if engagement.events is not None:
+                    engagement.events.publish(
+                        "refused", tool=self.name, target=target,
+                        reason="rate_limited", detail=str(exc),
+                    )
                 raise
 
         # 1c) alerta de ruído — ANTES do pedido de aprovação, para informar a decisão
@@ -107,6 +122,11 @@ class Tool(abc.ABC):
                     tool=self.name, target=target, noise=self.noise.value,
                     message=self.description,
                 )
+            if engagement.events is not None:
+                engagement.events.publish(
+                    "alert", tool=self.name, target=target,
+                    noise=self.noise.value, message=self.description,
+                )
 
         # 2) aprovação
         req = ApprovalRequest(
@@ -116,7 +136,18 @@ class Tool(abc.ABC):
             description=self.description,
             params=params,
         )
-        if not engagement.approvals.authorize(req):
+        needs_human = engagement.approvals.requires_human(self.risk)
+        if needs_human and engagement.events is not None:
+            engagement.events.publish(
+                "approval_pending", tool=self.name, target=target,
+                risk=self.risk.value, description=self.description, params=params,
+            )
+        approved = engagement.approvals.authorize(req)
+        if needs_human and engagement.events is not None:
+            engagement.events.publish(
+                "approval_decided", tool=self.name, target=target, approved=approved,
+            )
+        if not approved:
             aud.record(
                 action="approval.denied",
                 status="denied",
@@ -142,6 +173,11 @@ class Tool(abc.ABC):
             risk=self.risk.value,
             detail={"params": params},
         )
+        if engagement.events is not None:
+            engagement.events.publish(
+                "step_started", tool=self.name, target=target,
+                risk=self.risk.value, params=params,
+            )
 
         # 4) execução + 5) resultado
         try:
@@ -159,6 +195,11 @@ class Tool(abc.ABC):
                 engagement.notebook.log_step(
                     tool=self.name, target=target, risk=self.risk.value,
                     status="error", detail=str(exc)[:200],
+                )
+            if engagement.events is not None:
+                engagement.events.publish(
+                    "step_result", tool=self.name, target=target,
+                    risk=self.risk.value, status="error", error=str(exc),
                 )
             return ToolResult(
                 tool=self.name, target=target, ok=False, error=str(exc)
@@ -178,6 +219,11 @@ class Tool(abc.ABC):
             risk=self.risk.value,
             detail={"summary": _summarize(data)},
         )
+        if engagement.events is not None:
+            engagement.events.publish(
+                "step_result", tool=self.name, target=target,
+                risk=self.risk.value, status="ok", summary=_summarize(data),
+            )
         return ToolResult(tool=self.name, target=target, ok=True, data=data)
 
 
@@ -204,6 +250,13 @@ class AutoFindingsTool(Tool):
                 console.show_finding(f)
                 if engagement.notebook is not None:
                     engagement.notebook.log_finding(f)
+                if engagement.events is not None:
+                    engagement.events.publish(
+                        "finding",
+                        title=f.title, severity=f.severity.value, target=f.target,
+                        description=f.description, evidence=f.evidence,
+                        recommendation=f.recommendation, cvss=f.cvss, cwe=f.cwe,
+                    )
             if recorded:
                 res.data = {**res.data, "findings_recorded": recorded}
         return res

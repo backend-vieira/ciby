@@ -83,6 +83,9 @@ class Engagement:
     rate_limiter: Any = None
     #: caderno de campo opcional; se definido, registra passos e achados ao vivo
     notebook: Any = None
+    #: barramento de eventos opcional; se definido, o choke point publica
+    #: cada passo/alerta/achado/aprovação em tempo real (usado pelo studio)
+    events: Any = None
 
     def __post_init__(self) -> None:
         # Falha cedo: sem autorização ou fora da janela, a engagement nem inicia.

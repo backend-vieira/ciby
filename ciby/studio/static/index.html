@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>ciby studio</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<header>
+  <h1>ciby <span class="tag">studio</span></h1>
+  <div id="status-bar" class="status-bar">nenhuma engagement carregada</div>
+</header>
+
+<nav id="tabs">
+  <button data-tab="config" class="active">Configuração</button>
+  <button data-tab="run">Execução</button>
+  <button data-tab="findings">Vulnerabilidades</button>
+  <button data-tab="notebook">Caderno</button>
+  <button data-tab="approvals">Aprovações <span id="approvals-badge" class="badge" hidden>0</span></button>
+  <button data-tab="chat">Chat IA</button>
+</nav>
+
+<main>
+  <section id="tab-config" class="tab active">
+    <h2>Configuração da engagement</h2>
+    <p class="hint">Cole o conteúdo do seu <code>engagement.yaml</code> (ou JSON). Nada é salvo em disco pelo
+    studio além dos arquivos que a própria engagement já usa (audit/findings/notebook).</p>
+    <textarea id="config-text" rows="16" placeholder="name: acme
+scope:
+  domains: [acme.example]
+authorization:
+  authorized: true
+  client: Acme Corp
+  reference: ROE-2026-001
+  start: '2026-01-01'
+  end: '2026-12-31'
+  contact: seguranca@acme.example
+"></textarea>
+    <label class="checkbox"><input type="checkbox" id="auto-approve-active" /> auto-aprovar risco ATIVO (equivalente a --yes; INTRUSIVO nunca é auto-aprovado)</label>
+    <button id="btn-load-engagement">Carregar engagement</button>
+    <pre id="config-result" class="result"></pre>
+  </section>
+
+  <section id="tab-run" class="tab">
+    <h2>Execução das fases</h2>
+
+    <div class="card">
+      <h3>1–2. Recon / OSINT</h3>
+      <input id="target-basic" placeholder="alvo (host, IP ou URL)" />
+      <button data-action="recon">Rodar recon</button>
+      <button data-action="osint">Rodar OSINT</button>
+    </div>
+
+    <div class="card">
+      <h3>3. Varredura (nmap + nuclei [+ gobuster])</h3>
+      <input id="target-scan" placeholder="alvo" />
+      <input id="scan-wordlist" placeholder="wordlist (opcional, ativa gobuster)" />
+      <label class="checkbox"><input type="checkbox" id="scan-docker" /> rodar em Docker</label>
+      <button data-action="scan">Rodar varredura</button>
+    </div>
+
+    <div class="card">
+      <h3>3b. Correlação de CVE</h3>
+      <input id="target-vuln" placeholder="alvo" />
+      <input id="vuln-product" placeholder="produto (ex.: nginx)" />
+      <input id="vuln-version" placeholder="versão (ex.: 1.24)" />
+      <button data-action="vuln-scan">Consultar NVD</button>
+    </div>
+
+    <div class="card intrusive">
+      <h3>4. Exploração ativa <span class="pill">INTRUSIVO — exige aprovação</span></h3>
+      <input id="target-exploit" placeholder="alvo / URL" />
+      <div class="row">
+        <input id="exploit-param" placeholder="parâmetro (XSS/SSRF)" />
+      </div>
+      <button data-action="exploit-xss">XSS refletido</button>
+      <button data-action="exploit-ssrf">SSRF</button>
+      <input id="sqli-data" placeholder="corpo POST (opcional, SQLi)" />
+      <button data-action="exploit-sqli">SQLi (sqlmap)</button>
+    </div>
+
+    <div class="card intrusive">
+      <h3>5. Pós-exploração <span class="pill">INTRUSIVO — exige foothold já comprometido</span></h3>
+      <input id="postexploit-host" placeholder="host (foothold, via SSH)" />
+      <select id="postexploit-check">
+        <option value="privesc">privesc</option>
+        <option value="persistence">persistence</option>
+        <option value="lateral">lateral</option>
+      </select>
+      <input id="postexploit-user" placeholder="usuário SSH" />
+      <input id="postexploit-key" placeholder="caminho da chave SSH" />
+      <input id="postexploit-lateral" placeholder="alvos laterais (host:porta,...)" />
+      <label class="checkbox"><input type="checkbox" id="postexploit-ack" /> confirmo foothold já comprometido e autorizado</label>
+      <button data-action="postexploit">Rodar pós-exploração</button>
+    </div>
+
+    <div class="card">
+      <h3>6. Relatório</h3>
+      <input id="report-output" value="report.md" placeholder="caminho de saída (.md ou .pdf)" />
+      <button data-action="report">Gerar relatório</button>
+    </div>
+
+    <div id="run-log" class="log"></div>
+  </section>
+
+  <section id="tab-findings" class="tab">
+    <h2>Vulnerabilidades encontradas</h2>
+    <button id="btn-refresh-findings">Atualizar</button>
+    <div id="findings-list"></div>
+  </section>
+
+  <section id="tab-notebook" class="tab">
+    <h2>Caderno de campo (ao vivo)</h2>
+    <button id="btn-refresh-notebook">Atualizar agora</button>
+    <pre id="notebook-view" class="notebook"></pre>
+  </section>
+
+  <section id="tab-approvals" class="tab">
+    <h2>Fila de aprovação humana</h2>
+    <p class="hint">Ações de risco ATIVO/INTRUSIVO ficam aqui esperando sua decisão — a ação fica bloqueada até você aprovar ou negar.</p>
+    <div id="approvals-list"></div>
+  </section>
+
+  <section id="tab-chat" class="tab">
+    <h2>Chat com o orquestrador de IA</h2>
+    <p class="hint">O modelo só chama as mesmas ferramentas do ciby — toda chamada passa pelos mesmos trilhos (escopo, aprovação, auditoria).</p>
+    <div id="chat-log" class="log"></div>
+    <div class="row">
+      <input id="chat-input" placeholder="objetivo (ex.: faça o recon de acme.example e liste riscos)" />
+      <button id="btn-chat-send">Enviar</button>
+    </div>
+  </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>

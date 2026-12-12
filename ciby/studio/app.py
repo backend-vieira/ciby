@@ -1,0 +1,278 @@
+"""API do studio (FastAPI). Casca fina sobre o core: toda ação de verdade
+continua passando pelo MESMO ``Tool.execute`` que a CLI usa — escopo,
+aprovação, rate limit, auditoria, caderno e findings idênticos.
+
+Rodar: ``python -m ciby.cli studio`` (ou ``ciby studio``), que chama
+``run_studio()`` abaixo. Por padrão escuta só em 127.0.0.1 — esta ferramenta
+executa ações de pentest reais; nunca exponha numa rede sem autenticação.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+try:
+    from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+    from fastapi.responses import JSONResponse
+    from fastapi.staticfiles import StaticFiles
+    from pydantic import BaseModel
+except ImportError as exc:  # pragma: no cover
+    raise ImportError(
+        "O studio precisa do extra 'studio' (fastapi + uvicorn). "
+        "Instale com: pip install 'ciby[studio]'"
+    ) from exc
+
+from ciby.exceptions import CibyError
+from ciby.studio import actions
+from ciby.studio.state import StudioState
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+class EngagementIn(BaseModel):
+    config: str  # texto YAML ou JSON, igual ao conteúdo de um engagement.yaml
+    auto_approve_active: bool = False
+
+
+class TargetIn(BaseModel):
+    target: str
+
+
+class ReconIn(TargetIn):
+    pass
+
+
+class OsintIn(TargetIn):
+    pass
+
+
+class ScanIn(TargetIn):
+    top_ports: int = 1000
+    severity: str = "low,medium,high,critical"
+    wordlist: str = ""
+    docker: bool = False
+    docker_network: str | None = None
+
+
+class ExploitSqliIn(TargetIn):
+    data: str = ""
+    dump_table: str = ""
+    risk_level: int = 1
+    level: int = 1
+    docker: bool = False
+    docker_network: str | None = None
+
+
+class ExploitParamIn(TargetIn):
+    param: str
+
+
+class PostExploitIn(BaseModel):
+    host: str
+    check: str  # "privesc" | "persistence" | "lateral"
+    ssh_user: str = ""
+    ssh_key: str = ""
+    lateral_targets: str = ""
+    acknowledge_foothold: bool = False
+    docker: bool = False
+    docker_network: str | None = None
+
+
+class VulnScanIn(TargetIn):
+    product: str = ""
+    version: str = ""
+
+
+class ReportIn(BaseModel):
+    output: str = "report.md"
+
+
+class ApprovalDecisionIn(BaseModel):
+    approved: bool
+
+
+class ChatIn(BaseModel):
+    message: str
+
+
+def create_app() -> "FastAPI":
+    app = FastAPI(title="ciby studio", version="0.1.0")
+    state = StudioState()
+    app.state.ciby = state
+
+    @app.exception_handler(CibyError)
+    async def _ciby_error_handler(request: Request, exc: CibyError) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @app.get("/api/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True}
+
+    @app.get("/api/engagement")
+    def get_engagement() -> dict[str, Any]:
+        return state.status()
+
+    @app.post("/api/engagement")
+    def post_engagement(body: EngagementIn) -> dict[str, Any]:
+        try:
+            return state.load_engagement(
+                body.config, auto_approve_active=body.auto_approve_active
+            )
+        except CibyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def _job(name: str, fn) -> dict[str, str]:
+        job_id = state.jobs.submit(name, fn)
+        return {"job_id": job_id}
+
+    @app.post("/api/actions/recon")
+    def post_recon(body: ReconIn) -> dict[str, str]:
+        eng = state.require_engagement()
+        return _job("recon", lambda: actions.recon(eng, body.target))
+
+    @app.post("/api/actions/osint")
+    def post_osint(body: OsintIn) -> dict[str, str]:
+        eng = state.require_engagement()
+        return _job("osint", lambda: actions.osint(eng, body.target))
+
+    @app.post("/api/actions/scan")
+    def post_scan(body: ScanIn) -> dict[str, str]:
+        eng = state.require_engagement()
+        return _job("scan", lambda: actions.scan(
+            eng, body.target, top_ports=body.top_ports, severity=body.severity,
+            wordlist=body.wordlist, docker=body.docker,
+            docker_network=body.docker_network,
+        ))
+
+    @app.post("/api/actions/exploit/sqli")
+    def post_exploit_sqli(body: ExploitSqliIn) -> dict[str, str]:
+        eng = state.require_engagement()
+        return _job("exploit_sqli", lambda: actions.exploit_sqli(
+            eng, body.target, data=body.data, dump_table=body.dump_table,
+            risk_level=body.risk_level, level=body.level, docker=body.docker,
+            docker_network=body.docker_network,
+        ))
+
+    @app.post("/api/actions/exploit/xss")
+    def post_exploit_xss(body: ExploitParamIn) -> dict[str, str]:
+        eng = state.require_engagement()
+        return _job("exploit_xss", lambda: actions.exploit_xss(
+            eng, body.target, param=body.param,
+        ))
+
+    @app.post("/api/actions/exploit/ssrf")
+    def post_exploit_ssrf(body: ExploitParamIn) -> dict[str, str]:
+        eng = state.require_engagement()
+        return _job("exploit_ssrf", lambda: actions.exploit_ssrf(
+            eng, body.target, param=body.param,
+        ))
+
+    @app.post("/api/actions/postexploit")
+    def post_postexploit(body: PostExploitIn) -> dict[str, str]:
+        if not body.acknowledge_foothold:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Pós-exploração opera sobre um host JÁ COMPROMETIDO. "
+                    "Envie acknowledge_foothold=true confirmando autorização "
+                    "e acesso legítimo prévio a este host."
+                ),
+            )
+        eng = state.require_engagement()
+        return _job("postexploit", lambda: actions.postexploit(
+            eng, body.host, check=body.check, ssh_user=body.ssh_user,
+            ssh_key=body.ssh_key, lateral_targets=body.lateral_targets,
+            docker=body.docker, docker_network=body.docker_network,
+        ))
+
+    @app.post("/api/actions/vuln-scan")
+    def post_vuln_scan(body: VulnScanIn) -> dict[str, str]:
+        eng = state.require_engagement()
+        return _job("vuln_scan", lambda: actions.vuln_scan(
+            eng, body.target, product=body.product, version=body.version,
+        ))
+
+    @app.post("/api/report")
+    def post_report(body: ReportIn) -> dict[str, str]:
+        eng = state.require_engagement()
+        return _job("report", lambda: actions.report(eng, body.output))
+
+    @app.get("/api/findings")
+    def get_findings() -> list[dict[str, Any]]:
+        eng = state.require_engagement()
+        if eng.findings is None:
+            return []
+        return [
+            {
+                "id": f.id, "title": f.title, "severity": f.severity.value,
+                "target": f.target, "description": f.description,
+                "evidence": f.evidence, "recommendation": f.recommendation,
+                "cvss": f.cvss, "cwe": f.cwe, "status": f.status,
+            }
+            for f in eng.findings.list()
+        ]
+
+    @app.get("/api/notebook")
+    def get_notebook() -> dict[str, str]:
+        eng = state.require_engagement()
+        if eng.notebook is None:
+            return {"markdown": ""}
+        return {"markdown": Path(eng.notebook.path).read_text(encoding="utf-8")}
+
+    @app.get("/api/approvals")
+    def get_approvals() -> list[dict[str, Any]]:
+        return state.approval_queue.list_pending()
+
+    @app.post("/api/approvals/{approval_id}/decide")
+    def post_decide(approval_id: str, body: ApprovalDecisionIn) -> dict[str, bool]:
+        ok = state.approval_queue.decide(approval_id, body.approved)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Aprovação não encontrada (já decidida?).")
+        return {"ok": True}
+
+    @app.post("/api/chat")
+    def post_chat(body: ChatIn) -> dict[str, str]:
+        eng = state.require_engagement()
+
+        def _run() -> str:
+            from ciby.engine.orchestrator import Orchestrator
+            from ciby.tools import REGISTRY
+
+            orch = Orchestrator(eng, REGISTRY, model=state.model)
+            return orch.run(body.message)
+
+        return _job("chat", _run)
+
+    @app.websocket("/ws/events")
+    async def ws_events(ws: WebSocket) -> None:
+        await ws.accept()
+        sid, q = state.events.subscribe()
+        try:
+            loop = asyncio.get_event_loop()
+            while True:
+                ev = await loop.run_in_executor(None, q.get)
+                await ws.send_text(json.dumps({"kind": ev.kind, **ev.data}, ensure_ascii=False, default=str))
+        except WebSocketDisconnect:
+            pass
+        finally:
+            state.events.unsubscribe(sid)
+
+    if STATIC_DIR.exists():
+        app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
+
+    return app
+
+
+def run_studio(host: str = "127.0.0.1", port: int = 8765) -> None:
+    import uvicorn
+
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        print(
+            "[aviso] rodando o studio fora de localhost — esta ferramenta "
+            "executa ações de pentest reais sem autenticação própria. Use "
+            "um proxy com autenticação/TLS, ou uma VPN, antes de expor isso."
+        )
+    uvicorn.run(create_app(), host=host, port=port)
