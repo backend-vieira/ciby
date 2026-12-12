@@ -47,6 +47,7 @@ então os trilhos valem para humano e IA igualmente.
 | `ciby/tools/external.py` | Scanners de pentest (nmap, nuclei, gobuster) com segurança embutida |
 | `ciby/tools/vulnscan.py` | Correlação de serviços (nmap) com CVEs conhecidos (NVD) |
 | `ciby/tools/exploit.py` | Exploração ativa (sqlmap, XSS, SSRF). Sempre `Risk.INTRUSIVE` — aprovação humana obrigatória, sem exceção |
+| `ciby/tools/postexploit.py` | Pós-exploração (assumed breach): privesc/persistência/lateral, allowlist fixa, nunca comando arbitrário |
 | `ciby/ratelimit.py` | Rate limiting / controle de blast radius por alvo (opt-in via config) |
 | `ciby/report_pdf.py` | Relatório em PDF (mesma estrutura do Markdown), via reportlab |
 | `ciby/engine/orchestrator.py` | Loop de tool-calling com a API da Claude |
@@ -79,6 +80,17 @@ rate_limit:
 ```
 
 Sem essa seção, não há limite (compatível com o comportamento anterior).
+
+### Pós-exploração — o que foi deliberadamente deixado de fora
+
+`postexploit_probe` opera sobre um host **já comprometido** (foothold) via SSH,
+mas só roda um conjunto **fixo** de comandos de enumeração somente-leitura
+(privesc/persistência/lateral). Por design, o ciby **não** inclui:
+- Execução de comando arbitrário remoto (viraria um shell/C2 genérico)
+- Instalação real de persistência (backdoor, cron, chave SSH nova)
+- Pivot de tráfego de verdade (só testa conectividade TCP, não ataca através)
+
+Isso mantém a ferramenta auditável e sem risco de virar um implante.
 
 ### OSINT — somente por domínio autorizado
 
@@ -120,6 +132,17 @@ python -m ciby.cli -c engagement.yaml exploit-sqli "https://app.acme.example/bus
 # 4e. Exploração ativa de XSS refletido e SSRF — mesmo gate (--confirm + aprovação)
 python -m ciby.cli -c engagement.yaml exploit-xss "https://app.acme.example/busca?q=1" --param q --confirm
 python -m ciby.cli -c engagement.yaml exploit-ssrf "https://app.acme.example/fetch?url=1" --param url --confirm
+
+# 4f. Pós-exploração (assumed breach) — SOBRE UM HOST JÁ COMPROMETIDO (foothold).
+#     Comandos FIXOS somente-leitura (allowlist); nunca comando arbitrário.
+#     Exige --confirm E --acknowledge-foothold, além da aprovação humana.
+python -m ciby.cli -c engagement.yaml postexploit 10.0.1.50 --check privesc \
+    --ssh-user foothold --ssh-key ~/.ssh/id_test --confirm --acknowledge-foothold
+
+# movimento lateral: cada alvo é validado contra o MESMO escopo da engagement
+python -m ciby.cli -c engagement.yaml postexploit 10.0.1.50 --check lateral \
+    --ssh-user foothold --lateral-targets "10.0.1.51:22,10.0.1.60:3389" \
+    --confirm --acknowledge-foothold
 
 # 5. Dry-run: não executa nada, só audita a intenção
 python -m ciby.cli -c engagement.yaml --dry-run recon app.acme.example
@@ -197,4 +220,8 @@ python -m ciby.cli nlm-push-report <notebook_id> https://.../relatorio.html
 - [x] Conversão do relatório para PDF (`report -o relatorio.pdf`)
 - [x] Isolamento em container Docker para scanners/exploração (`--docker`)
 - [x] Rate limiting / controle de blast radius por alvo (opt-in via config)
-- [ ] Modo agente com fases (recon → enum → exploit → report)
+- [x] Pós-exploração (assumed breach): privesc/persistência/lateral — allowlist
+      fixa de comandos, nunca comando arbitrário; exige --confirm E
+      --acknowledge-foothold além da aprovação humana
+- [ ] Modo agente com fases (recon → enum → exploit → report), orquestrando
+      as 6 fases automaticamente a partir de um objetivo em linguagem natural

@@ -192,6 +192,41 @@ def cmd_exploit_ssrf(args) -> int:
     return 0
 
 
+def cmd_postexploit(args) -> int:
+    from ciby.tools.postexploit import PostExploitProbe
+
+    if not _require_exploit_confirm(args):
+        return 2
+    if not args.acknowledge_foothold:
+        print(
+            "[recusado] Pós-exploração opera sobre um host JÁ COMPROMETIDO "
+            "(foothold). Confirme com --acknowledge-foothold que este host "
+            "está dentro do escopo/ROE para teste de pós-exploração e que "
+            "você obteve acesso a ele legitimamente (exploração anterior ou "
+            "credencial de teste 'assumed breach' fornecida pelo cliente).",
+            file=sys.stderr,
+        )
+        return 2
+
+    eng = _build_engagement(args)
+    eng.findings = _store(args)
+    try:
+        res = PostExploitProbe(runner=_docker_runner(args)).execute(
+            eng, args.host,
+            check=args.check, ssh_user=args.ssh_user, ssh_key=args.ssh_key or "",
+            lateral_targets=args.lateral_targets or "",
+        )
+    except ScopeViolation as exc:
+        print(f"[recusado] {exc}", file=sys.stderr)
+        return 2
+    except ApprovalDenied as exc:
+        print(f"[não aprovado] {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"ok": res.ok, "data": res.data, "error": res.error},
+                     indent=2, ensure_ascii=False))
+    return 0
+
+
 def cmd_vuln_scan(args) -> int:
     import os
 
@@ -375,6 +410,26 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--confirm", action="store_true",
                     help="confirma que você tem autorização para EXPLORAÇÃO ativa")
     sp.set_defaults(func=cmd_exploit_ssrf)
+
+    sp = sub.add_parser(
+        "postexploit",
+        help="PÓS-EXPLORAÇÃO (assumed breach) via SSH num foothold já obtido; "
+             "sempre pede --confirm, --acknowledge-foothold e aprovação humana",
+    )
+    sp.add_argument("host", help="host do foothold já comprometido (deve estar no escopo)")
+    sp.add_argument("--check", required=True, choices=["privesc", "persistence", "lateral"],
+                    help="qual checagem rodar (comandos fixos, somente-leitura)")
+    sp.add_argument("--ssh-user", required=True, dest="ssh_user")
+    sp.add_argument("--ssh-key", dest="ssh_key", help="caminho da chave privada SSH")
+    sp.add_argument("--lateral-targets", dest="lateral_targets",
+                    help="para --check lateral: 'host:porta,host:porta' (cada um validado no escopo)")
+    sp.add_argument("--confirm", action="store_true",
+                    help="confirma que você tem autorização para EXPLORAÇÃO ativa")
+    sp.add_argument("--acknowledge-foothold", action="store_true",
+                    help="confirma que este host já está comprometido legitimamente e está no ROE")
+    sp.add_argument("--docker", action="store_true", help="roda o ssh isolado em container Docker")
+    sp.add_argument("--docker-network", help="rede Docker a usar")
+    sp.set_defaults(func=cmd_postexploit)
 
     sp = sub.add_parser("vuln-scan", help="correlaciona serviço (produto+versão) com CVEs via NVD")
     sp.add_argument("target")
