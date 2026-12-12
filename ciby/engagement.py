@@ -77,6 +77,8 @@ class Engagement:
     authorization: Authorization
     audit: AuditLog
     approvals: ApprovalPolicy = field(default_factory=ApprovalPolicy)
+    #: banco de findings opcional; se definido, scanners registram achados nele
+    findings: Any = None
 
     def __post_init__(self) -> None:
         # Falha cedo: sem autorização ou fora da janela, a engagement nem inicia.

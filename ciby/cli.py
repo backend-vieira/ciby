@@ -24,6 +24,7 @@ from ciby.exceptions import ApprovalDenied, CibyError, ScopeViolation
 from ciby.findings import Finding, FindingsStore, Severity
 from ciby.report import write_report
 from ciby.tools import OSINT_TOOLS, RECON_TOOLS, REGISTRY
+from ciby.tools.external import GobusterDir, NmapScan, NucleiScan
 
 
 def _require_config(args) -> None:
@@ -75,6 +76,30 @@ def cmd_recon(args) -> int:
 
 def cmd_osint(args) -> int:
     return _run_tools(_build_engagement(args), OSINT_TOOLS, args.target)
+
+
+def cmd_scan(args) -> int:
+    eng = _build_engagement(args)
+    eng.findings = _store(args)  # scanners registram achados automaticamente
+    jobs: list[tuple] = [
+        (NmapScan(), {"top_ports": args.top_ports}),
+        (NucleiScan(), {"severity": args.severity}),
+    ]
+    if args.wordlist:
+        jobs.append((GobusterDir(), {"wordlist": args.wordlist}))
+
+    results = {}
+    for tool, params in jobs:
+        try:
+            res = tool.execute(eng, args.target, **params)
+            results[tool.name] = {"ok": res.ok, "data": res.data, "error": res.error}
+        except ScopeViolation as exc:
+            print(f"[recusado] {exc}", file=sys.stderr)
+            return 2
+        except ApprovalDenied as exc:
+            results[tool.name] = {"ok": False, "error": f"não aprovado: {exc}"}
+    print(json.dumps(results, indent=2, ensure_ascii=False))
+    return 0
 
 
 def cmd_verify_audit(args) -> int:
@@ -203,6 +228,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("osint", help="OSINT restrito ao escopo (subdomínios, vazamentos do domínio)")
     sp.add_argument("target")
     sp.set_defaults(func=cmd_osint)
+
+    sp = sub.add_parser("scan", help="scanners de pentest (nmap + nuclei); registra findings")
+    sp.add_argument("target")
+    sp.add_argument("--top-ports", type=int, default=1000, help="nmap: nº de portas (padrão 1000)")
+    sp.add_argument("--severity", default="low,medium,high,critical", help="nuclei: severidades")
+    sp.add_argument("--wordlist", help="ativa gobuster dir com esta wordlist")
+    sp.set_defaults(func=cmd_scan)
 
     sp = sub.add_parser("verify-audit", help="revalida a cadeia de auditoria")
     sp.set_defaults(func=cmd_verify_audit)

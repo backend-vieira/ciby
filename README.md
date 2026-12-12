@@ -44,6 +44,7 @@ então os trilhos valem para humano e IA igualmente.
 | `ciby/tools/base.py` | Choke point: onde os guardrails são aplicados |
 | `ciby/tools/recon.py` | Recon em Python puro (DNS, port scan, HTTP) |
 | `ciby/tools/osint.py` | OSINT restrito ao escopo (subdomínios via CT, vazamentos do domínio) |
+| `ciby/tools/external.py` | Scanners de pentest (nmap, nuclei, gobuster) com segurança embutida |
 | `ciby/engine/orchestrator.py` | Loop de tool-calling com a API da Claude |
 | `ciby/cli.py` | Linha de comando |
 
@@ -70,6 +71,11 @@ python -m ciby.cli -c engagement.yaml recon app.acme.example
 
 # 4. OSINT restrito ao escopo (subdomínios + vazamentos do domínio)
 python -m ciby.cli -c engagement.yaml osint acme.example
+
+# 4b. Scanners de pentest: nmap + nuclei (registra findings automaticamente)
+#     requer os binários instalados; nuclei vira findings no banco
+python -m ciby.cli -c engagement.yaml scan app.acme.example
+python -m ciby.cli -c engagement.yaml scan app.acme.example --wordlist /usr/share/wordlists/dirb/common.txt
 
 # 5. Dry-run: não executa nada, só audita a intenção
 python -m ciby.cli -c engagement.yaml --dry-run recon app.acme.example
@@ -139,7 +145,9 @@ python -m ciby.cli nlm-push-report <notebook_id> https://.../relatorio.html
 - [x] Geração de relatório (Markdown) — insumo para o NotebookLM
 - [x] Verificação da janela de tempo (start/end) da engagement
 - [x] Integração NotebookLM (pull/push via API oficial)
+- [x] Scanners externos (nmap, nuclei, gobuster) com segurança embutida
+- [x] Auto-registro de findings a partir do nuclei
 - [ ] Conversão do relatório Markdown → PDF
-- [ ] Wrappers para nmap / nuclei / ffuf (classe `ExternalTool` + isolamento)
-- [ ] Rate limiting e controle de blast radius por alvo
+- [ ] Isolamento em container + rate limiting por alvo
+- [ ] Wrappers de exploração (ex.: sqlmap) sob aprovação intrusiva
 - [ ] Modo agente com fases (recon → enum → exploit → report)
