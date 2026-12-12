@@ -2,7 +2,9 @@
 
 REGRA DE OURO: nenhuma ferramenta é executada direto. Tudo passa por
 ``Tool.execute()``, que, nesta ordem:
+  0. verifica a janela de tempo (AuthorizationError → aborta e audita)
   1. verifica o escopo        (ScopeViolation → aborta e audita)
+  1b. verifica o rate limit    (RateLimitExceeded → aborta e audita; opcional)
   2. pede aprovação           (ApprovalDenied  → aborta e audita)
   3. audita o início
   4. roda ``_run`` (a lógica específica da ferramenta)
@@ -22,6 +24,7 @@ from typing import Any
 from ciby.approval import ApprovalRequest, Risk
 from ciby.engagement import Engagement
 from ciby.exceptions import ApprovalDenied, AuthorizationError, ScopeViolation
+from ciby.ratelimit import RateLimitExceeded
 
 
 @dataclass
@@ -78,6 +81,21 @@ class Tool(abc.ABC):
             )
             raise
 
+        # 1b) rate limit / blast radius (opcional — só se configurado)
+        if engagement.rate_limiter is not None:
+            try:
+                engagement.rate_limiter.check(target)
+            except RateLimitExceeded as exc:
+                aud.record(
+                    action="tool.execute",
+                    status="rate_limited",
+                    target=target,
+                    tool=self.name,
+                    risk=self.risk.value,
+                    detail={"reason": str(exc)},
+                )
+                raise
+
         # 2) aprovação
         req = ApprovalRequest(
             tool=self.name,
@@ -98,6 +116,10 @@ class Tool(abc.ABC):
             raise ApprovalDenied(
                 f"Ação não aprovada: {self.name} em {target}."
             )
+
+        # registra a ação para o rate limiter ANTES de rodar (orçamento por tentativa)
+        if engagement.rate_limiter is not None:
+            engagement.rate_limiter.record(target)
 
         # 3) início
         aud.record(

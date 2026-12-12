@@ -78,15 +78,25 @@ def cmd_osint(args) -> int:
     return _run_tools(_build_engagement(args), OSINT_TOOLS, args.target)
 
 
+def _docker_runner(args):
+    """Monta o runner Docker se --docker foi passado; senão None (host direto)."""
+    if not getattr(args, "docker", False):
+        return None
+    from ciby.tools.external import make_docker_runner
+
+    return make_docker_runner(network=getattr(args, "docker_network", None))
+
+
 def cmd_scan(args) -> int:
     eng = _build_engagement(args)
     eng.findings = _store(args)  # scanners registram achados automaticamente
+    runner = _docker_runner(args)
     jobs: list[tuple] = [
-        (NmapScan(), {"top_ports": args.top_ports}),
-        (NucleiScan(), {"severity": args.severity}),
+        (NmapScan(runner=runner), {"top_ports": args.top_ports}),
+        (NucleiScan(runner=runner), {"severity": args.severity}),
     ]
     if args.wordlist:
-        jobs.append((GobusterDir(), {"wordlist": args.wordlist}))
+        jobs.append((GobusterDir(runner=runner), {"wordlist": args.wordlist}))
 
     results = {}
     for tool, params in jobs:
@@ -102,9 +112,8 @@ def cmd_scan(args) -> int:
     return 0
 
 
-def cmd_exploit_sqli(args) -> int:
-    from ciby.tools.exploit import SqlmapScan
-
+def _require_exploit_confirm(args) -> bool:
+    """Trava de CLI (camada extra, além do gate de aprovação humana)."""
     if not args.confirm:
         print(
             "[recusado] Esta é uma ação de EXPLORAÇÃO ATIVA (injeta payloads "
@@ -112,18 +121,66 @@ def cmd_exploit_sqli(args) -> int:
             "exploração (não só detecção) com --confirm.",
             file=sys.stderr,
         )
+        return False
+    return True
+
+
+def cmd_exploit_sqli(args) -> int:
+    from ciby.tools.exploit import SqlmapScan
+
+    if not _require_exploit_confirm(args):
         return 2
 
     eng = _build_engagement(args)
     eng.findings = _store(args)
     try:
-        res = SqlmapScan().execute(
+        res = SqlmapScan(runner=_docker_runner(args)).execute(
             eng, args.target,
             data=args.data or "",
             dump_table=args.dump_table or "",
             risk_level=args.risk_level,
             level=args.level,
         )
+    except ScopeViolation as exc:
+        print(f"[recusado] {exc}", file=sys.stderr)
+        return 2
+    except ApprovalDenied as exc:
+        print(f"[não aprovado] {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"ok": res.ok, "data": res.data, "error": res.error},
+                     indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_exploit_xss(args) -> int:
+    from ciby.tools.exploit import XSSProbe
+
+    if not _require_exploit_confirm(args):
+        return 2
+    eng = _build_engagement(args)
+    eng.findings = _store(args)
+    try:
+        res = XSSProbe().execute(eng, args.target, param=args.param)
+    except ScopeViolation as exc:
+        print(f"[recusado] {exc}", file=sys.stderr)
+        return 2
+    except ApprovalDenied as exc:
+        print(f"[não aprovado] {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"ok": res.ok, "data": res.data, "error": res.error},
+                     indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_exploit_ssrf(args) -> int:
+    from ciby.tools.exploit import SSRFProbe
+
+    if not _require_exploit_confirm(args):
+        return 2
+    eng = _build_engagement(args)
+    eng.findings = _store(args)
+    try:
+        res = SSRFProbe().execute(eng, args.target, param=args.param)
     except ScopeViolation as exc:
         print(f"[recusado] {exc}", file=sys.stderr)
         return 2
@@ -289,6 +346,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--top-ports", type=int, default=1000, help="nmap: nº de portas (padrão 1000)")
     sp.add_argument("--severity", default="low,medium,high,critical", help="nuclei: severidades")
     sp.add_argument("--wordlist", help="ativa gobuster dir com esta wordlist")
+    sp.add_argument("--docker", action="store_true", help="roda os scanners isolados em container Docker")
+    sp.add_argument("--docker-network", help="rede Docker a usar (padrão: a rede padrão do Docker)")
     sp.set_defaults(func=cmd_scan)
 
     sp = sub.add_parser("exploit-sqli", help="EXPLORAÇÃO ATIVA de SQLi (sqlmap); sempre pede aprovação humana")
@@ -299,7 +358,23 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--level", type=int, default=1, help="1-3, capado (padrão 1)")
     sp.add_argument("--confirm", action="store_true",
                     help="confirma que você tem autorização para EXPLORAÇÃO ativa")
+    sp.add_argument("--docker", action="store_true", help="roda o sqlmap isolado em container Docker")
+    sp.add_argument("--docker-network", help="rede Docker a usar (padrão: a rede padrão do Docker)")
     sp.set_defaults(func=cmd_exploit_sqli)
+
+    sp = sub.add_parser("exploit-xss", help="EXPLORAÇÃO ATIVA de XSS refletido; sempre pede aprovação humana")
+    sp.add_argument("target", help="URL com o parâmetro a testar (ex.: https://site/busca?q=x)")
+    sp.add_argument("--param", required=True, help="nome do parâmetro GET a injetar")
+    sp.add_argument("--confirm", action="store_true",
+                    help="confirma que você tem autorização para EXPLORAÇÃO ativa")
+    sp.set_defaults(func=cmd_exploit_xss)
+
+    sp = sub.add_parser("exploit-ssrf", help="EXPLORAÇÃO ATIVA de SSRF; sempre pede aprovação humana")
+    sp.add_argument("target", help="URL com o parâmetro a testar (ex.: https://site/fetch?url=x)")
+    sp.add_argument("--param", required=True, help="nome do parâmetro a substituir por alvos internos")
+    sp.add_argument("--confirm", action="store_true",
+                    help="confirma que você tem autorização para EXPLORAÇÃO ativa")
+    sp.set_defaults(func=cmd_exploit_ssrf)
 
     sp = sub.add_parser("vuln-scan", help="correlaciona serviço (produto+versão) com CVEs via NVD")
     sp.add_argument("target")

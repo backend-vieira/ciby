@@ -46,9 +46,39 @@ então os trilhos valem para humano e IA igualmente.
 | `ciby/tools/osint.py` | OSINT restrito ao escopo (subdomínios via CT, vazamentos do domínio) |
 | `ciby/tools/external.py` | Scanners de pentest (nmap, nuclei, gobuster) com segurança embutida |
 | `ciby/tools/vulnscan.py` | Correlação de serviços (nmap) com CVEs conhecidos (NVD) |
-| `ciby/tools/exploit.py` | Exploração ativa (sqlmap). Sempre `Risk.INTRUSIVE` — aprovação humana obrigatória, sem exceção |
+| `ciby/tools/exploit.py` | Exploração ativa (sqlmap, XSS, SSRF). Sempre `Risk.INTRUSIVE` — aprovação humana obrigatória, sem exceção |
+| `ciby/ratelimit.py` | Rate limiting / controle de blast radius por alvo (opt-in via config) |
+| `ciby/report_pdf.py` | Relatório em PDF (mesma estrutura do Markdown), via reportlab |
 | `ciby/engine/orchestrator.py` | Loop de tool-calling com a API da Claude |
 | `ciby/cli.py` | Linha de comando |
+
+### Isolamento em container (Docker)
+
+Os scanners externos (`nmap`, `nuclei`, `gobuster`, `sqlmap`) podem rodar
+isolados num container Docker em vez de direto no host — sem privilégio,
+sistema de arquivos somente leitura, memória e PIDs limitados:
+
+```bash
+python -m ciby.cli -c engagement.yaml scan app.acme.example --docker
+python -m ciby.cli -c engagement.yaml exploit-sqli "https://.../?id=1" --confirm --docker
+```
+
+Exige Docker instalado e o daemon acessível. As imagens padrão
+(`ciby/tools/external.py::DEFAULT_DOCKER_IMAGES`) são sugestões — confirme a
+tag certa para o seu ambiente antes de produção.
+
+### Rate limiting / blast radius
+
+Opt-in via `engagement.yaml`:
+
+```yaml
+rate_limit:
+  max_actions: 20          # por alvo, na janela abaixo
+  window_seconds: 60
+  min_interval_seconds: 1  # intervalo mínimo entre ações no mesmo alvo
+```
+
+Sem essa seção, não há limite (compatível com o comportamento anterior).
 
 ### OSINT — somente por domínio autorizado
 
@@ -86,6 +116,10 @@ python -m ciby.cli -c engagement.yaml vuln-scan app.acme.example --product nginx
 # 4d. Exploração ativa de SQLi — EXIGE --confirm E aprovação humana no terminal,
 #     SEMPRE, mesmo com --yes (Risk.INTRUSIVE nunca é auto-aprovado, por design)
 python -m ciby.cli -c engagement.yaml exploit-sqli "https://app.acme.example/busca?id=1" --confirm
+
+# 4e. Exploração ativa de XSS refletido e SSRF — mesmo gate (--confirm + aprovação)
+python -m ciby.cli -c engagement.yaml exploit-xss "https://app.acme.example/busca?q=1" --param q --confirm
+python -m ciby.cli -c engagement.yaml exploit-ssrf "https://app.acme.example/fetch?url=1" --param url --confirm
 
 # 5. Dry-run: não executa nada, só audita a intenção
 python -m ciby.cli -c engagement.yaml --dry-run recon app.acme.example
@@ -159,7 +193,8 @@ python -m ciby.cli nlm-push-report <notebook_id> https://.../relatorio.html
 - [x] Auto-registro de findings a partir do nuclei
 - [x] Correlação de CVE por serviço (NVD) com auto-registro de findings
 - [x] Exploração ativa de SQLi (sqlmap) sob aprovação intrusiva obrigatória
-- [ ] Conversão do relatório Markdown → PDF
-- [ ] Isolamento em container + rate limiting por alvo
-- [ ] Mais wrappers de exploração (ex.: XSS, SSRF) sob o mesmo gate intrusivo
+- [x] Mais wrappers de exploração (XSS refletido, SSRF) sob o mesmo gate intrusivo
+- [x] Conversão do relatório para PDF (`report -o relatorio.pdf`)
+- [x] Isolamento em container Docker para scanners/exploração (`--docker`)
+- [x] Rate limiting / controle de blast radius por alvo (opt-in via config)
 - [ ] Modo agente com fases (recon → enum → exploit → report)

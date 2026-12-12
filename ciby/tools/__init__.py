@@ -1,7 +1,7 @@
 """Ferramentas do ciby. Toda ferramenta herda de ``Tool`` e passa pelos guardrails."""
 
 from ciby.tools.base import AutoFindingsTool, Tool, ToolResult
-from ciby.tools.exploit import SqlmapScan, EXPLOIT_TOOLS
+from ciby.tools.exploit import SqlmapScan, SSRFProbe, XSSProbe, EXPLOIT_TOOLS
 from ciby.tools.external import GobusterDir, NmapScan, NucleiScan, SCAN_TOOLS
 from ciby.tools.osint import DomainBreachCheck, SubdomainEnum, OSINT_TOOLS
 from ciby.tools.recon import DNSLookup, HTTPFingerprint, PortScan
@@ -35,5 +35,7 @@ __all__ = [
     "VULN_TOOLS",
     "AutoFindingsTool",
     "SqlmapScan",
+    "XSSProbe",
+    "SSRFProbe",
     "EXPLOIT_TOOLS",
 ]

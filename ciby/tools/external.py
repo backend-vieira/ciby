@@ -32,7 +32,7 @@ CommandRunner = Callable[[list[str], float], tuple[int, str, str]]
 MAX_TIMEOUT = 1800.0  # teto absoluto: 30 min por comando
 
 
-def _subprocess_runner(args: list[str], timeout: float) -> tuple[int, str, str]:
+def _exec_subprocess(args: list[str], timeout: float) -> tuple[int, str, str]:
     proc = subprocess.run(
         args,
         capture_output=True,
@@ -42,6 +42,69 @@ def _subprocess_runner(args: list[str], timeout: float) -> tuple[int, str, str]:
         check=False,
     )
     return proc.returncode, proc.stdout, proc.stderr
+
+
+def _subprocess_runner(args: list[str], timeout: float) -> tuple[int, str, str]:
+    return _exec_subprocess(args, timeout)
+
+
+#: imagens padrão de cada binário — SUGESTÕES: confirme a tag/imagem certa
+#: para o seu ambiente antes de usar em produção.
+DEFAULT_DOCKER_IMAGES: dict[str, str] = {
+    "nmap": "instrumentisto/nmap:latest",
+    "nuclei": "projectdiscovery/nuclei:latest",
+    "gobuster": "ghcr.io/oj/gobuster:latest",
+    "sqlmap": "ghcr.io/sqlmapproject/sqlmap:latest",
+}
+
+#: hardening padrão do container — sem privilégio, sem persistência, limitado
+DEFAULT_DOCKER_HARDENING = [
+    "--rm",
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges:true",
+    "--pids-limit=256",
+    "--memory=512m",
+    "--read-only",
+    "--tmpfs", "/tmp:rw,size=64m",
+]
+
+
+def make_docker_runner(
+    image_map: dict[str, str] | None = None,
+    *,
+    network: str | None = None,
+    extra_run_args: list[str] | None = None,
+    docker_bin: str = "docker",
+    exec_fn: CommandRunner = _exec_subprocess,
+) -> CommandRunner:
+    """Cria um ``CommandRunner`` que roda o binário DENTRO de um container.
+
+    Isola o scanner do host: sem privilégio, sem escrita persistente, memória
+    e PIDs limitados. ``network`` por padrão usa a rede padrão do Docker (o
+    scanner precisa alcançar o alvo da engagement); passe "host"/um nome de
+    rede específico se precisar de uma rota particular (ex.: VPN do cliente).
+
+    ``exec_fn`` é injetável — testável sem Docker instalado nem rede real.
+    """
+    images = {**DEFAULT_DOCKER_IMAGES, **(image_map or {})}
+
+    def run(args: list[str], timeout: float) -> tuple[int, str, str]:
+        if not args:
+            raise RuntimeError("Nenhum comando para executar no container.")
+        binary = args[0]
+        image = images.get(binary)
+        if not image:
+            raise RuntimeError(
+                f"Nenhuma imagem Docker configurada para '{binary}'. "
+                f"Passe image_map={{'{binary}': 'sua-imagem:tag'}}."
+            )
+        docker_args = [docker_bin, "run"] + DEFAULT_DOCKER_HARDENING
+        if network:
+            docker_args += ["--network", network]
+        docker_args += (extra_run_args or []) + [image] + args
+        return exec_fn(docker_args, timeout)
+
+    return run
 
 
 class ExternalTool(AutoFindingsTool):

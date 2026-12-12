@@ -79,6 +79,8 @@ class Engagement:
     approvals: ApprovalPolicy = field(default_factory=ApprovalPolicy)
     #: banco de findings opcional; se definido, scanners registram achados nele
     findings: Any = None
+    #: limitador de taxa opcional; se definido, controla o blast radius por alvo
+    rate_limiter: Any = None
 
     def __post_init__(self) -> None:
         # Falha cedo: sem autorização ou fora da janela, a engagement nem inicia.
@@ -112,10 +114,15 @@ class Engagement:
         pol = approvals or ApprovalPolicy()
         if "auto_approve" in config:
             pol.auto_approve = frozenset(Risk(r) for r in config["auto_approve"])
+
+        from ciby.ratelimit import RateLimiter
+
+        limiter = RateLimiter.from_dict(config.get("rate_limit"))
         return cls(
             name=name,
             scope=scope,
             authorization=auth,
             audit=audit,
             approvals=pol,
+            rate_limiter=limiter,
         )

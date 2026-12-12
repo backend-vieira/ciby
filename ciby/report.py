@@ -91,10 +91,18 @@ def write_report(
     authorization: Authorization,
     store: FindingsStore,
 ) -> Path:
+    """Gera o relatório. Formato pela extensão: ``.pdf`` → PDF, senão Markdown."""
+    p = Path(out_path)
+    if p.suffix.lower() == ".pdf":
+        from ciby.report_pdf import render_pdf
+
+        return render_pdf(
+            p, engagement_name=engagement_name, authorization=authorization,
+            findings=store.list(), counts=store.counts(),
+        )
     md = render_markdown(
         engagement_name, authorization, store.list(), store.counts()
     )
-    p = Path(out_path)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(md, encoding="utf-8")
     return p
