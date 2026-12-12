@@ -22,10 +22,9 @@ import xml.etree.ElementTree as ET
 from typing import Any, Callable
 
 from ciby.approval import Risk
-from ciby.engagement import Engagement
 from ciby.findings import Finding, Severity
 from ciby.scope import _extract_host
-from ciby.tools.base import Tool, ToolResult
+from ciby.tools.base import AutoFindingsTool, Tool
 
 # runner(args, timeout) -> (returncode, stdout, stderr)
 CommandRunner = Callable[[list[str], float], tuple[int, str, str]]
@@ -45,8 +44,11 @@ def _subprocess_runner(args: list[str], timeout: float) -> tuple[int, str, str]:
     return proc.returncode, proc.stdout, proc.stderr
 
 
-class ExternalTool(Tool):
-    """Base para ferramentas que chamam um binário externo."""
+class ExternalTool(AutoFindingsTool):
+    """Base para ferramentas que chamam um binário externo.
+
+    Herda o auto-registro de findings de ``AutoFindingsTool``.
+    """
 
     binary: str = ""
     timeout: float = 300.0
@@ -61,9 +63,6 @@ class ExternalTool(Tool):
     def parse(self, returncode: int, stdout: str, stderr: str) -> dict[str, Any]:
         raise NotImplementedError
 
-    def to_findings(self, target: str, data: dict[str, Any]) -> list[Finding]:
-        return []
-
     def _run(self, target: str, **params: Any) -> dict[str, Any]:
         if self._runner is _subprocess_runner and shutil.which(self.binary) is None:
             raise RuntimeError(
@@ -76,19 +75,6 @@ class ExternalTool(Tool):
         except subprocess.TimeoutExpired:
             return {"error": f"timeout após {self.timeout}s", "args": args}
         return self.parse(rc, out, err)
-
-    def execute(self, engagement: Engagement, target: str, **params: Any) -> ToolResult:
-        res = super().execute(engagement, target, **params)
-        # auto-registra findings quando a engagement tem banco
-        store = getattr(engagement, "findings", None)
-        if res.ok and store is not None:
-            recorded = 0
-            for f in self.to_findings(target, res.data):
-                store.add(f)
-                recorded += 1
-            if recorded:
-                res.data = {**res.data, "findings_recorded": recorded}
-        return res
 
 
 # -- nmap ------------------------------------------------------------------

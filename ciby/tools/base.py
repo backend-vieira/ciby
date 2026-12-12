@@ -136,6 +136,30 @@ class Tool(abc.ABC):
         return ToolResult(tool=self.name, target=target, ok=True, data=data)
 
 
+class AutoFindingsTool(Tool):
+    """Ferramenta que converte seu resultado em findings automaticamente.
+
+    Se a engagement tiver um banco de findings, cada item de ``to_findings`` é
+    registrado após uma execução bem-sucedida. Subclasses implementam ``_run``
+    (lógica) e ``to_findings`` (resultado → achados).
+    """
+
+    def to_findings(self, target: str, data: dict[str, Any]) -> list:
+        return []
+
+    def execute(self, engagement, target: str, **params: Any) -> ToolResult:
+        res = super().execute(engagement, target, **params)
+        store = getattr(engagement, "findings", None)
+        if res.ok and store is not None:
+            recorded = 0
+            for f in self.to_findings(target, res.data):
+                store.add(f)
+                recorded += 1
+            if recorded:
+                res.data = {**res.data, "findings_recorded": recorded}
+        return res
+
+
 def _summarize(data: dict[str, Any]) -> dict[str, Any]:
     """Resumo enxuto para o log (evita despejar payloads enormes)."""
     out: dict[str, Any] = {}

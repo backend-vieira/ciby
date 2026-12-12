@@ -102,6 +102,28 @@ def cmd_scan(args) -> int:
     return 0
 
 
+def cmd_vuln_scan(args) -> int:
+    import os
+
+    from ciby.tools.vulnscan import CVELookup, NVDProvider
+
+    eng = _build_engagement(args)
+    eng.findings = _store(args)
+    provider = NVDProvider(api_key=os.environ.get("CIBY_NVD_API_KEY"))
+    tool = CVELookup(provider=provider)
+    try:
+        res = tool.execute(eng, args.target, product=args.product, version=args.version)
+    except ScopeViolation as exc:
+        print(f"[recusado] {exc}", file=sys.stderr)
+        return 2
+    except ApprovalDenied as exc:
+        print(f"[não aprovado] {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"ok": res.ok, "data": res.data, "error": res.error},
+                     indent=2, ensure_ascii=False))
+    return 0
+
+
 def cmd_verify_audit(args) -> int:
     eng = _build_engagement(args)
     ok = eng.audit.verify()
@@ -235,6 +257,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--severity", default="low,medium,high,critical", help="nuclei: severidades")
     sp.add_argument("--wordlist", help="ativa gobuster dir com esta wordlist")
     sp.set_defaults(func=cmd_scan)
+
+    sp = sub.add_parser("vuln-scan", help="correlaciona serviço (produto+versão) com CVEs via NVD")
+    sp.add_argument("target")
+    sp.add_argument("--product", required=True, help="ex.: nginx, openssh, apache")
+    sp.add_argument("--version", default="", help="ex.: 1.24")
+    sp.set_defaults(func=cmd_vuln_scan)
 
     sp = sub.add_parser("verify-audit", help="revalida a cadeia de auditoria")
     sp.set_defaults(func=cmd_verify_audit)

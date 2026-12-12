@@ -45,6 +45,7 @@ então os trilhos valem para humano e IA igualmente.
 | `ciby/tools/recon.py` | Recon em Python puro (DNS, port scan, HTTP) |
 | `ciby/tools/osint.py` | OSINT restrito ao escopo (subdomínios via CT, vazamentos do domínio) |
 | `ciby/tools/external.py` | Scanners de pentest (nmap, nuclei, gobuster) com segurança embutida |
+| `ciby/tools/vulnscan.py` | Correlação de serviços (nmap) com CVEs conhecidos (NVD) |
 | `ciby/engine/orchestrator.py` | Loop de tool-calling com a API da Claude |
 | `ciby/cli.py` | Linha de comando |
 
@@ -76,6 +77,10 @@ python -m ciby.cli -c engagement.yaml osint acme.example
 #     requer os binários instalados; nuclei vira findings no banco
 python -m ciby.cli -c engagement.yaml scan app.acme.example
 python -m ciby.cli -c engagement.yaml scan app.acme.example --wordlist /usr/share/wordlists/dirb/common.txt
+
+# 4c. Correlação de CVE (NVD) a partir de um serviço identificado (ex.: pelo nmap)
+#     opcional: export CIBY_NVD_API_KEY=... para limite maior de requisições
+python -m ciby.cli -c engagement.yaml vuln-scan app.acme.example --product nginx --version 1.20.0
 
 # 5. Dry-run: não executa nada, só audita a intenção
 python -m ciby.cli -c engagement.yaml --dry-run recon app.acme.example
@@ -147,6 +152,7 @@ python -m ciby.cli nlm-push-report <notebook_id> https://.../relatorio.html
 - [x] Integração NotebookLM (pull/push via API oficial)
 - [x] Scanners externos (nmap, nuclei, gobuster) com segurança embutida
 - [x] Auto-registro de findings a partir do nuclei
+- [x] Correlação de CVE por serviço (NVD) com auto-registro de findings
 - [ ] Conversão do relatório Markdown → PDF
 - [ ] Isolamento em container + rate limiting por alvo
 - [ ] Wrappers de exploração (ex.: sqlmap) sob aprovação intrusiva
