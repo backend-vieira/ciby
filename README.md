@@ -53,6 +53,7 @@ então os trilhos valem para humano e IA igualmente.
 | `ciby/engine/orchestrator.py` | Loop de tool-calling com a API da Claude |
 | `ciby/events.py` | Barramento de eventos em processo (usado pelo studio) |
 | `ciby/plugins.py` | Sistema de plugins: ferramentas novas sem editar o core (entry points / plugins_dir) |
+| `ciby/studio/session.py` | Sessão persistida do studio — a engagement volta sozinha ao reabrir |
 | `ciby/studio/` | Painel web local (FastAPI) — mesma casca sobre os mesmos guardrails |
 | `ciby/cli.py` | Linha de comando |
 
@@ -216,6 +217,16 @@ Pontos de projeto:
 - **A engagement se carrega pela própria tela** (cole o conteúdo do
   `engagement.yaml`/`.json`), não pela flag `-c` — o studio não lê arquivo de
   config do disco por conta própria.
+- **Sessão salva — volta de onde você parou**: ao carregar uma engagement,
+  o studio salva o texto da config em `~/.ciby/studio_session.json`
+  (permissão 600, mesmo padrão já usado para o token do NotebookLM). Se você
+  fechar o navegador ou reiniciar `ciby studio`, a última engagement
+  carregada volta sozinha — não precisa colar a config de novo. A aba ativa
+  também fica lembrada (no navegador, via `localStorage`). Os dados em si
+  (findings, caderno, auditoria) já eram arquivos próprios e nunca se
+  perdiam; o que faltava persistir era só qual engagement estava carregada.
+  Use "Esquecer esta engagement" na aba Configuração (ou `DELETE
+  /api/engagement`) pra começar do zero de propósito.
 - **Fila de aprovação em vez de prompt de terminal**: uma ação de risco
   ATIVO/INTRUSIVO fica parada (a thread da ação trava) até você clicar
   Aprovar/Negar na aba "Aprovações" — ela aparece lá e some de lá, em tempo
@@ -363,5 +374,8 @@ python -m ciby.cli nlm-push-report <notebook_id> https://.../relatorio.html
       core — pasta `plugins_dir`/`CIBY_PLUGINS_DIR` ou entry point do grupo
       `ciby.tools`; `ciby tools-list`/`ciby tool-run` e a aba "Ferramentas"
       do studio expõem qualquer uma automaticamente
+- [x] Sessão do studio persistida (`ciby/studio/session.py`): a engagement
+      carregada volta sozinha ao reabrir `ciby studio` ou a aba do navegador
+      — "de onde você parou"; `~/.ciby/studio_session.json` (permissão 600)
 - [ ] Modo agente com fases (recon → enum → exploit → report), orquestrando
       as 6 fases automaticamente a partir de um objetivo em linguagem natural

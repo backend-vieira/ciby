@@ -123,6 +123,8 @@ button {
 
 button:hover { opacity: 0.85; }
 
+button.danger { background: var(--crit); color: white; }
+
 .row { display: flex; gap: 4px; flex-wrap: wrap; }
 
 .hint { color: var(--muted); font-size: 13px; }

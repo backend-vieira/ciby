@@ -17,19 +17,22 @@ async function api(method, path, body) {
   return data;
 }
 
-// --- abas -------------------------------------------------------------
+// --- abas ---------------------------------------------------------
+// A aba ativa fica em localStorage (só preferência de UI do navegador,
+// não é dado sensível) — reabrir a página volta pra onde você estava.
+
+function activateTab(name) {
+  $$("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  $$(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${name}`));
+  localStorage.setItem("ciby.studio.activeTab", name);
+  if (name === "findings") refreshFindings();
+  if (name === "notebook") refreshNotebook();
+  if (name === "approvals") refreshApprovals();
+  if (name === "tools") refreshTools();
+}
 
 $$("#tabs button").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    $$("#tabs button").forEach((b) => b.classList.remove("active"));
-    $$(".tab").forEach((t) => t.classList.remove("active"));
-    btn.classList.add("active");
-    $(`#tab-${btn.dataset.tab}`).classList.add("active");
-    if (btn.dataset.tab === "findings") refreshFindings();
-    if (btn.dataset.tab === "notebook") refreshNotebook();
-    if (btn.dataset.tab === "approvals") refreshApprovals();
-    if (btn.dataset.tab === "tools") refreshTools();
-  });
+  btn.addEventListener("click", () => activateTab(btn.dataset.tab));
 });
 
 // --- status bar ---------------------------------------------------
@@ -65,6 +68,27 @@ $("#btn-load-engagement").addEventListener("click", async () => {
     out.textContent = "ERRO: " + e.message;
   }
 });
+
+$("#btn-forget-engagement").addEventListener("click", async () => {
+  if (!confirm("Esquecer a engagement carregada e a sessão salva em disco?")) return;
+  try {
+    await api("DELETE", "/api/engagement");
+    $("#config-text").value = "";
+    $("#config-result").textContent = "engagement esquecida.";
+    refreshStatus();
+  } catch (e) {
+    $("#config-result").textContent = "ERRO: " + e.message;
+  }
+});
+
+async function restoreConfigTextarea() {
+  try {
+    const { config } = await api("GET", "/api/engagement/config");
+    if (config) $("#config-text").value = config;
+  } catch {
+    // sem sessão salva — tela fica em branco mesmo, sem problema
+  }
+}
 
 // --- execução --------------------------------------------------------
 
@@ -380,4 +404,8 @@ function handleEvent(ev) {
 }
 
 refreshStatus();
+restoreConfigTextarea();
 connectEvents();
+
+const savedTab = localStorage.getItem("ciby.studio.activeTab");
+if (savedTab && $(`#tab-${savedTab}`)) activateTab(savedTab);

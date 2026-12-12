@@ -24,8 +24,10 @@
 <main>
   <section id="tab-config" class="tab active">
     <h2>Configuração da engagement</h2>
-    <p class="hint">Cole o conteúdo do seu <code>engagement.yaml</code> (ou JSON). Nada é salvo em disco pelo
-    studio além dos arquivos que a própria engagement já usa (audit/findings/notebook).</p>
+    <p class="hint">Cole o conteúdo do seu <code>engagement.yaml</code> (ou JSON). Ao carregar, esta
+    config é salva em <code>~/.ciby/studio_session.json</code> (permissão 600) e volta sozinha na
+    próxima vez que você abrir o studio — "de onde você parou". Use "Esquecer esta engagement" pra
+    começar do zero de propósito.</p>
     <textarea id="config-text" rows="16" placeholder="name: acme
 scope:
   domains: [acme.example]
@@ -39,6 +41,7 @@ authorization:
 "></textarea>
     <label class="checkbox"><input type="checkbox" id="auto-approve-active" /> auto-aprovar risco ATIVO (equivalente a --yes; INTRUSIVO nunca é auto-aprovado)</label>
     <button id="btn-load-engagement">Carregar engagement</button>
+    <button id="btn-forget-engagement" class="danger">Esquecer esta engagement</button>
     <pre id="config-result" class="result"></pre>
   </section>
 

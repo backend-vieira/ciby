@@ -98,10 +98,16 @@ class ChatIn(BaseModel):
     message: str
 
 
-def create_app() -> "FastAPI":
+def create_app(session_store: Any | None = None) -> "FastAPI":
+    """``session_store`` None (padrão) = sessão não persiste entre reinícios
+    — é o que os testes usam, pra não ler/gravar o ``~/.ciby/`` de verdade.
+    ``run_studio()`` passa um ``SessionStore`` real e restaura a última
+    engagement carregada automaticamente."""
     app = FastAPI(title="ciby studio", version="0.1.0")
-    state = StudioState()
+    state = StudioState(session_store=session_store)
     app.state.ciby = state
+    if session_store is not None:
+        state.restore_session()
 
     @app.exception_handler(CibyError)
     async def _ciby_error_handler(request: Request, exc: CibyError) -> JSONResponse:
@@ -123,6 +129,27 @@ def create_app() -> "FastAPI":
             )
         except CibyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/engagement/config")
+    def get_engagement_config() -> dict[str, str]:
+        """Devolve o texto da última config carregada — usado pelo
+        frontend pra preencher a textarea sozinho ao reabrir a aba/o
+        studio, sem precisar colar de novo."""
+        return {"config": state.last_config_text or ""}
+
+    @app.delete("/api/engagement")
+    def delete_engagement() -> dict[str, bool]:
+        """Esquece a engagement carregada e a sessão salva em disco —
+        'começar do zero' de propósito, em vez de restaurar sozinho na
+        próxima vez."""
+        from ciby.tools import REGISTRY as NATIVE_REGISTRY
+
+        state.engagement = None
+        state.last_config_text = None
+        state.registry = dict(NATIVE_REGISTRY)
+        if state.session_store is not None:
+            state.session_store.clear()
+        return {"ok": True}
 
     def _job(name: str, fn) -> dict[str, str]:
         job_id = state.jobs.submit(name, fn)
@@ -294,10 +321,12 @@ def create_app() -> "FastAPI":
 def run_studio(host: str = "127.0.0.1", port: int = 8765) -> None:
     import uvicorn
 
+    from ciby.studio.session import SessionStore
+
     if host not in ("127.0.0.1", "localhost", "::1"):
         print(
             "[aviso] rodando o studio fora de localhost — esta ferramenta "
             "executa ações de pentest reais sem autenticação própria. Use "
             "um proxy com autenticação/TLS, ou uma VPN, antes de expor isso."
         )
-    uvicorn.run(create_app(), host=host, port=port)
+    uvicorn.run(create_app(session_store=SessionStore()), host=host, port=port)

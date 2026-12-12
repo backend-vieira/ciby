@@ -321,6 +321,84 @@ TOOLS = [EchoTool()]
             )
             self.assertEqual(r.status_code, 400)
 
+    def test_engagement_config_endpoint_empty_without_session_store(self):
+        # create_app() de teste não tem session_store — nunca houve nada
+        # pra "voltar sozinho", então a config fica vazia mesmo.
+        r = self.client.get("/api/engagement/config")
+        self.assertEqual(r.json(), {"config": ""})
+
+    def test_engagement_config_endpoint_returns_last_loaded_text(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = self._config(tmp)
+            self.client.post("/api/engagement", json={"config": cfg})
+            r = self.client.get("/api/engagement/config")
+            self.assertEqual(r.json()["config"], cfg)
+
+    def test_delete_engagement_clears_state(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.client.post("/api/engagement", json={"config": self._config(tmp)})
+            self.assertTrue(self.client.get("/api/engagement").json()["loaded"])
+
+            r = self.client.delete("/api/engagement")
+            self.assertEqual(r.json(), {"ok": True})
+            self.assertFalse(self.client.get("/api/engagement").json()["loaded"])
+            self.assertEqual(self.client.get("/api/engagement/config").json(), {"config": ""})
+
+
+class TestStudioSessionRestoreOnStartup(unittest.TestCase):
+    """create_app(session_store=...) é o caminho usado por run_studio() de
+    verdade — confirma que uma engagement salva por uma 'execução anterior'
+    volta sozinha já na criação do app, sem precisar de nenhuma chamada
+    extra do frontend."""
+
+    def test_app_restores_saved_engagement_on_startup(self):
+        import tempfile
+
+        from fastapi.testclient import TestClient
+
+        from ciby.studio.app import create_app
+        from ciby.studio.session import SessionStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            session_path = f"{tmp}/sessao.json"
+            config = f"""
+name: sessao-anterior
+scope:
+  domains: [example.com]
+authorization:
+  authorized: true
+  client: Acme
+  reference: ROE-1
+notebook: false
+findings_db: false
+audit_log: "{tmp}/audit.jsonl"
+"""
+            # simula uma "execução anterior" salvando a sessão antes de criar o app
+            SessionStore(session_path).save(config)
+
+            app = create_app(session_store=SessionStore(session_path))
+            client = TestClient(app)
+            status = client.get("/api/engagement").json()
+            self.assertTrue(status["loaded"])
+            self.assertEqual(status["name"], "sessao-anterior")
+
+    def test_app_without_saved_session_starts_empty(self):
+        import tempfile
+
+        from fastapi.testclient import TestClient
+
+        from ciby.studio.app import create_app
+        from ciby.studio.session import SessionStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app = create_app(session_store=SessionStore(f"{tmp}/nunca-existiu.json"))
+            client = TestClient(app)
+            self.assertFalse(client.get("/api/engagement").json()["loaded"])
+
 
 if __name__ == "__main__":
     unittest.main()
