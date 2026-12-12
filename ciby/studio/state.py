@@ -13,8 +13,11 @@ from ciby.config import parse_config
 from ciby.engagement import Engagement
 from ciby.events import EventBus
 from ciby.exceptions import CibyError
+from ciby.plugins import build_registry, resolve_plugins_dir
 from ciby.studio.approvals import PendingApprovalQueue
 from ciby.studio.jobs import JobRunner
+from ciby.tools import REGISTRY as NATIVE_REGISTRY
+from ciby.tools.base import Tool
 
 
 class StudioState:
@@ -25,6 +28,18 @@ class StudioState:
         self._lock = threading.Lock()
         self.engagement: Engagement | None = None
         self.model: str = "claude-opus-4-8"
+        #: nativas + plugins (entry points / plugins_dir) — ver ciby/plugins.py.
+        #: Recarregado a cada load_engagement, pra pegar plugins_dir do config.
+        self.registry: dict[str, Tool] = dict(NATIVE_REGISTRY)
+
+    def require_tool(self, name: str) -> Tool:
+        tool = self.registry.get(name)
+        if tool is None:
+            raise CibyError(
+                f"Ferramenta '{name}' não encontrada. Veja GET /api/tools "
+                "para as disponíveis (nativas + plugins)."
+            )
+        return tool
 
     def require_engagement(self) -> Engagement:
         if self.engagement is None:
@@ -54,6 +69,7 @@ class StudioState:
             eng.events = self.events
             self.engagement = eng
             self.model = config.get("model") or "claude-opus-4-8"
+            self.registry = build_registry(plugins_dir=resolve_plugins_dir(config))
         self.events.publish("engagement_loaded", name=eng.name, client=eng.authorization.client)
         return self.status()
 

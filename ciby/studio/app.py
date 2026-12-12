@@ -233,15 +233,40 @@ def create_app() -> "FastAPI":
             raise HTTPException(status_code=404, detail="Aprovação não encontrada (já decidida?).")
         return {"ok": True}
 
+    @app.get("/api/tools")
+    def get_tools() -> list[dict[str, Any]]:
+        """Nativas + plugins (entry points / plugins_dir) — ver ciby/plugins.py.
+        Uma ferramenta nova fica disponível aqui (e em /api/actions/tool/{name})
+        sem precisar editar o studio."""
+        return [
+            {"name": t.name, "risk": t.risk.value, "noise": t.noise.value,
+             "description": t.description}
+            for t in sorted(state.registry.values(), key=lambda t: t.name)
+        ]
+
+    @app.post("/api/actions/tool/{name}")
+    def post_tool(name: str, body: dict[str, Any]) -> dict[str, str]:
+        """Roda qualquer ferramenta do registro ativo (nativa ou de plugin)
+        pelo nome — mesmos guardrails, mesma fila de aprovação."""
+        eng = state.require_engagement()
+        tool = state.require_tool(name)
+        target = body.get("target", "")
+        params = {k: v for k, v in body.items() if k != "target"}
+
+        def _run() -> dict[str, Any]:
+            res = tool.execute(eng, target, **params)
+            return {"ok": res.ok, "data": res.data, "error": res.error}
+
+        return _job(f"tool:{name}", _run)
+
     @app.post("/api/chat")
     def post_chat(body: ChatIn) -> dict[str, str]:
         eng = state.require_engagement()
 
         def _run() -> str:
             from ciby.engine.orchestrator import Orchestrator
-            from ciby.tools import REGISTRY
 
-            orch = Orchestrator(eng, REGISTRY, model=state.model)
+            orch = Orchestrator(eng, state.registry, model=state.model)
             return orch.run(body.message)
 
         return _job("chat", _run)

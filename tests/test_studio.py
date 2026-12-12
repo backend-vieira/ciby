@@ -221,6 +221,106 @@ auto_approve: [passive, active]
                 _time.sleep(0.1)
             self.assertIn("dns_lookup", md)
 
+    def test_get_tools_lists_native_tools(self):
+        r = self.client.get("/api/tools")
+        self.assertEqual(r.status_code, 200)
+        names = {t["name"] for t in r.json()}
+        self.assertIn("dns_lookup", names)
+
+    def test_get_tools_includes_plugins_dir_tools(self):
+        import tempfile
+
+        plugin_src = '''
+from ciby.approval import Risk
+from ciby.tools.base import Tool
+
+
+class EchoTool(Tool):
+    name = "echo_tool"
+    risk = Risk.PASSIVE
+    description = "plugin de teste"
+
+    def _run(self, target, **params):
+        return {"echo": target}
+
+
+TOOLS = [EchoTool()]
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            import os
+
+            plugins_dir = os.path.join(tmp, "plugins")
+            os.makedirs(plugins_dir)
+            with open(os.path.join(plugins_dir, "echo.py"), "w", encoding="utf-8") as fh:
+                fh.write(plugin_src)
+            cfg = self._config(tmp) + f'\nplugins_dir: "{plugins_dir}"\n'
+            self.client.post("/api/engagement", json={"config": cfg})
+            names = {t["name"] for t in self.client.get("/api/tools").json()}
+            self.assertIn("echo_tool", names)
+            self.assertIn("dns_lookup", names)
+
+    def test_post_tool_runs_a_plugin_tool_via_generic_endpoint(self):
+        import tempfile
+        import time as _time
+
+        plugin_src = '''
+from ciby.approval import Risk
+from ciby.tools.base import Tool
+
+
+class EchoTool(Tool):
+    name = "echo_tool"
+    risk = Risk.PASSIVE
+    description = "plugin de teste"
+
+    def _run(self, target, **params):
+        return {"echo": target, "params": params}
+
+
+TOOLS = [EchoTool()]
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            import os
+
+            plugins_dir = os.path.join(tmp, "plugins")
+            os.makedirs(plugins_dir)
+            with open(os.path.join(plugins_dir, "echo.py"), "w", encoding="utf-8") as fh:
+                fh.write(plugin_src)
+            cfg = self._config(tmp) + f'\nplugins_dir: "{plugins_dir}"\n'
+            self.client.post("/api/engagement", json={"config": cfg})
+
+            sid, q = self.app.state.ciby.events.subscribe()
+            try:
+                r = self.client.post(
+                    "/api/actions/tool/echo_tool",
+                    json={"target": "example.com", "nota": "valor"},
+                )
+                self.assertEqual(r.status_code, 200)
+                job_id = r.json()["job_id"]
+                ev = None
+                for _ in range(50):
+                    candidate = q.get(timeout=0.2)
+                    if candidate.kind == "job_finished" and candidate.data.get("id") == job_id:
+                        ev = candidate
+                        break
+            finally:
+                self.app.state.ciby.events.unsubscribe(sid)
+            self.assertIsNotNone(ev)
+            self.assertTrue(ev.data["ok"])
+            self.assertEqual(ev.data["result"]["data"]["echo"], "example.com")
+            self.assertEqual(ev.data["result"]["data"]["params"], {"nota": "valor"})
+
+    def test_post_tool_unknown_name_is_400(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.client.post("/api/engagement", json={"config": self._config(tmp)})
+            r = self.client.post(
+                "/api/actions/tool/ferramenta_que_nao_existe",
+                json={"target": "example.com"},
+            )
+            self.assertEqual(r.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

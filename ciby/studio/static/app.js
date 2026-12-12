@@ -28,6 +28,7 @@ $$("#tabs button").forEach((btn) => {
     if (btn.dataset.tab === "findings") refreshFindings();
     if (btn.dataset.tab === "notebook") refreshNotebook();
     if (btn.dataset.tab === "approvals") refreshApprovals();
+    if (btn.dataset.tab === "tools") refreshTools();
   });
 });
 
@@ -143,6 +144,50 @@ async function runAction(action) {
     logRun(`✗ ${action}: ${e.message}`, "error");
   }
 }
+
+// --- ferramentas (nativas + plugins) -----------------------------------
+
+$("#btn-refresh-tools").addEventListener("click", refreshTools);
+
+async function refreshTools() {
+  const list = $("#tools-list");
+  try {
+    const items = await api("GET", "/api/tools");
+    list.innerHTML = "";
+    for (const t of items) {
+      const div = document.createElement("div");
+      div.className = "card";
+      div.innerHTML = `<strong>${escapeHtml(t.name)}</strong> — risco ${escapeHtml(t.risk)}, ruído ${escapeHtml(t.noise)}<br>
+        <span class="hint">${escapeHtml(t.description || "")}</span>`;
+      list.appendChild(div);
+    }
+  } catch (e) {
+    list.textContent = "erro: " + e.message;
+  }
+}
+
+$("#btn-tool-run").addEventListener("click", async () => {
+  const name = $("#tool-run-name").value.trim();
+  const target = $("#tool-run-target").value.trim();
+  const rawParams = $("#tool-run-params").value.trim();
+  let params = {};
+  if (rawParams) {
+    try {
+      params = JSON.parse(rawParams);
+    } catch (e) {
+      alert("parâmetros inválidos (precisa ser JSON): " + e.message);
+      return;
+    }
+  }
+  try {
+    const result = await api("POST", `/api/actions/tool/${encodeURIComponent(name)}`, {
+      target, ...params,
+    });
+    logRun(`→ disparando ${name}... (job ${result.job_id})`);
+  } catch (e) {
+    logRun(`✗ ${name}: ${e.message}`, "error");
+  }
+});
 
 // --- vulnerabilidades --------------------------------------------------
 

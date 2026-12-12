@@ -346,14 +346,65 @@ def cmd_nlm_push_report(args) -> int:
     return 0
 
 
+def _active_registry(config: dict):
+    """Registro nativo + plugins (entry points e/ou pasta configurada) —
+    ver ciby/plugins.py. É isto que CLI/studio/IA usam no lugar de
+    ``ciby.tools.REGISTRY`` direto, para uma ferramenta nova entrar sem
+    editar nenhum arquivo do core."""
+    from ciby.plugins import build_registry, resolve_plugins_dir
+
+    return build_registry(plugins_dir=resolve_plugins_dir(config))
+
+
 def cmd_run(args) -> int:
     from ciby.engine.orchestrator import Orchestrator
 
     eng = _build_engagement(args)
     config = load_config(args.config)
     model = config.get("model") or "claude-opus-4-8"
-    orch = Orchestrator(eng, REGISTRY, model=model)
+    orch = Orchestrator(eng, _active_registry(config), model=model)
     print(orch.run(args.objective))
+    return 0
+
+
+def cmd_tools_list(args) -> int:
+    config = load_config(args.config) if getattr(args, "config", None) else {}
+    registry = _active_registry(config)
+    for name in sorted(registry):
+        tool = registry[name]
+        print(f"{name}\trisco={tool.risk.value}\truído={tool.noise.value}\t{tool.description}")
+    return 0
+
+
+def cmd_tool_run(args) -> int:
+    eng = _build_engagement(args)
+    config = load_config(args.config)
+    registry = _active_registry(config)
+    tool = registry.get(args.tool)
+    if tool is None:
+        print(
+            f"[erro] ferramenta '{args.tool}' não encontrada. "
+            "Use 'ciby tools-list' para ver as disponíveis (nativas + plugins).",
+            file=sys.stderr,
+        )
+        return 2
+    params = {}
+    for item in args.param or []:
+        if "=" not in item:
+            print(f"[erro] --param inválido (use chave=valor): {item}", file=sys.stderr)
+            return 2
+        key, _, value = item.partition("=")
+        params[key] = value
+    try:
+        res = tool.execute(eng, args.target, **params)
+    except ScopeViolation as exc:
+        print(f"[recusado] {exc}", file=sys.stderr)
+        return 2
+    except ApprovalDenied as exc:
+        print(f"[não aprovado] {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"ok": res.ok, "data": res.data, "error": res.error},
+                     indent=2, ensure_ascii=False))
     return 0
 
 
@@ -508,6 +559,21 @@ def build_parser() -> argparse.ArgumentParser:
                     help="endereço de escuta (padrão: 127.0.0.1 — não exponha em rede sem autenticação)")
     sp.add_argument("--port", type=int, default=8765)
     sp.set_defaults(func=cmd_studio)
+
+    sp = sub.add_parser(
+        "tools-list",
+        help="lista as ferramentas disponíveis (nativas + plugins via entry points/plugins_dir)",
+    )
+    sp.set_defaults(func=cmd_tools_list)
+
+    sp = sub.add_parser(
+        "tool-run",
+        help="roda qualquer ferramenta registrada pelo nome (inclusive de plugins) pelos mesmos guardrails",
+    )
+    sp.add_argument("tool", help="nome da ferramenta (ver 'ciby tools-list')")
+    sp.add_argument("target")
+    sp.add_argument("--param", action="append", help="chave=valor; pode repetir")
+    sp.set_defaults(func=cmd_tool_run)
     return p
 
 

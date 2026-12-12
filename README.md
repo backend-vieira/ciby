@@ -52,6 +52,7 @@ então os trilhos valem para humano e IA igualmente.
 | `ciby/report_pdf.py` | Relatório em PDF (mesma estrutura do Markdown), via reportlab |
 | `ciby/engine/orchestrator.py` | Loop de tool-calling com a API da Claude |
 | `ciby/events.py` | Barramento de eventos em processo (usado pelo studio) |
+| `ciby/plugins.py` | Sistema de plugins: ferramentas novas sem editar o core (entry points / plugins_dir) |
 | `ciby/studio/` | Painel web local (FastAPI) — mesma casca sobre os mesmos guardrails |
 | `ciby/cli.py` | Linha de comando |
 
@@ -133,11 +134,73 @@ cerca de escopo), nunca sobre uma pessoa física. **Não há** busca por CPF, no
 ou telefone de indivíduos: isso é vigilância, não pentest, e está fora do projeto
 por decisão de design e por conformidade com a LGPD.
 
+## Plugins — ferramentas novas sem reescrever a arquitetura
+
+Quando aparecer uma ferramenta nova (uma CLI de scanner diferente, uma API
+de alguma integração, um check específico de um cliente), ela entra no ciby
+**sem editar nenhum arquivo do core** — nem `cli.py`, nem `studio/`, nem o
+registro de ferramentas. Duas formas, das mais simples à mais formal:
+
+**1) Um arquivo solto numa pasta** (mais rápido, bom para scripts internos):
+
+```python
+# plugins/minha_ferramenta.py
+from ciby.approval import Risk, Noise
+from ciby.tools.base import Tool
+
+class MinhaFerramenta(Tool):
+    name = "minha_ferramenta"
+    risk = Risk.PASSIVE        # ou ACTIVE/INTRUSIVE — mesmas regras de sempre
+    noise = Noise.LOW          # opcional
+    description = "O que ela faz."
+
+    def _run(self, target, **params):
+        return {"resultado": "..."}
+
+TOOLS = [MinhaFerramenta()]
+```
+
+Aponte `plugins_dir: plugins/` no `engagement.yaml` (ou `export
+CIBY_PLUGINS_DIR=plugins/`) — a ferramenta aparece em `ciby tools-list`, pode
+ser chamada com `ciby tool-run minha_ferramenta <alvo>`, pela IA (`ciby run`)
+e no studio (aba "Ferramentas"), **sem reiniciar nada além de carregar a
+engagement de novo**.
+
+**2) Um pacote Python instalado**, via *entry point* (para distribuir/versionar
+de verdade):
+
+```toml
+# no pyproject.toml do SEU pacote de ferramentas
+[project.entry-points."ciby.tools"]
+minhas_ferramentas = "meu_pacote.modulo:TOOLS"
+```
+
+Qualquer `pip install` desse pacote no mesmo ambiente já basta — o ciby
+descobre sozinho via `importlib.metadata.entry_points(group="ciby.tools")`.
+
+Garantias (em `ciby/plugins.py`):
+- **Toda ferramenta carregada precisa herdar de `ciby.tools.base.Tool`** —
+  é isso que garante que ela passa pelos MESMOS guardrails (escopo,
+  aprovação humana, rate limit, auditoria, caderno, alerta de ruído) de
+  qualquer ferramenta nativa. Um objeto que não herda de `Tool` é rejeitado
+  com erro claro.
+- **Um plugin nunca sobrescreve uma ferramenta nativa em silêncio** — se o
+  nome colidir (ex.: um plugin tentando se chamar `exploit_sqli`), ele é
+  ignorado e um aviso é logado; só com `allow_override=True` (uso avançado,
+  não exposto por padrão) isso seria permitido.
+- **Um plugin malformado não derruba os outros**: erro de import, classe
+  errada, módulo sem `TOOLS` — tudo isso é logado e pulado, nunca propaga
+  pra derrubar o carregamento do resto.
+- `ciby tools-list` lista tudo (nativas + plugins); `ciby tool-run <nome>
+  <alvo> [--param chave=valor]` roda qualquer uma pelo nome, mesmo sem ela
+  ter um subcomando dedicado na CLI.
+
 ## Studio (painel web local)
 
 Em vez de digitar cada comando, dá para rodar tudo por um dashboard no navegador:
 configurar a engagement, disparar as 6 fases com um clique, ver vulnerabilidades e
-o caderno de campo ao vivo, aprovar/negar ações pela tela em vez do terminal, e
+o caderno de campo ao vivo, aprovar/negar ações pela tela em vez do terminal,
+rodar qualquer ferramenta (nativa ou plugin) pela aba "Ferramentas", e
 conversar com o orquestrador de IA — tudo numa aba só.
 
 ```bash
@@ -296,5 +359,9 @@ python -m ciby.cli nlm-push-report <notebook_id> https://.../relatorio.html
       as 6 fases por clique, vulnerabilidades e caderno ao vivo, fila de
       aprovação humana pela tela, chat com o orquestrador de IA; tudo sobre os
       mesmos guardrails do core via `ciby/events.py`
+- [x] Sistema de plugins (`ciby/plugins.py`): ferramenta nova sem editar o
+      core — pasta `plugins_dir`/`CIBY_PLUGINS_DIR` ou entry point do grupo
+      `ciby.tools`; `ciby tools-list`/`ciby tool-run` e a aba "Ferramentas"
+      do studio expõem qualquer uma automaticamente
 - [ ] Modo agente com fases (recon → enum → exploit → report), orquestrando
       as 6 fases automaticamente a partir de um objetivo em linguagem natural

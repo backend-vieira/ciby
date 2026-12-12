@@ -14,6 +14,7 @@
 <nav id="tabs">
   <button data-tab="config" class="active">Configuração</button>
   <button data-tab="run">Execução</button>
+  <button data-tab="tools">Ferramentas</button>
   <button data-tab="findings">Vulnerabilidades</button>
   <button data-tab="notebook">Caderno</button>
   <button data-tab="approvals">Aprovações <span id="approvals-badge" class="badge" hidden>0</span></button>
@@ -101,6 +102,23 @@ authorization:
     </div>
 
     <div id="run-log" class="log"></div>
+  </section>
+
+  <section id="tab-tools" class="tab">
+    <h2>Ferramentas registradas</h2>
+    <p class="hint">Nativas do ciby + qualquer plugin carregado (entry points instalados ou a pasta de
+    <code>plugins_dir</code> do <code>engagement.yaml</code>). Uma ferramenta nova aparece aqui sozinha,
+    sem precisar mexer no studio.</p>
+    <button id="btn-refresh-tools">Atualizar lista</button>
+    <div id="tools-list"></div>
+
+    <div class="card">
+      <h3>Rodar uma ferramenta pelo nome</h3>
+      <input id="tool-run-name" placeholder="nome da ferramenta (ex.: dns_lookup)" />
+      <input id="tool-run-target" placeholder="alvo" />
+      <input id="tool-run-params" placeholder='parâmetros extras em JSON (opcional, ex.: {"timeout": 2})' />
+      <button id="btn-tool-run">Rodar</button>
+    </div>
   </section>
 
   <section id="tab-findings" class="tab">
