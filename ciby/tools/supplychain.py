@@ -97,6 +97,7 @@ _PARSERS = {
 
 # Protocolo de um provedor de vulnerabilidades de dependência — plugável
 class VulnDependencyProvider(Protocol):
+    # assinatura que qualquer provedor real (plugável) precisa implementar
     def lookup_batch(self, packages: list[tuple[str, str]], ecosystem: str) -> list[dict]: ...
 
 
@@ -109,6 +110,7 @@ class UnconfiguredDependencyProvider:
 class OSVProvider:
     """Consulta api.osv.dev em lote (uma requisição para todos os pacotes)."""
 
+    # Usa o http injetado (facilita testes) ou o POST real a api.osv.dev
     def __init__(self, http=None):
         self._http = http or _http_post_json
 
@@ -154,6 +156,7 @@ _SEVERITY_MAP = {
 }
 
 
+# Ferramenta registrada: lê o manifest e correlaciona cada pacote com OSV.dev
 class DependencyScan(AutoFindingsTool):
     name = "dependency_scan"
     risk = Risk.PASSIVE  # só consulta uma base pública por nome+versão; não toca o alvo

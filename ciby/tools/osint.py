@@ -90,6 +90,7 @@ class SubdomainEnum(Tool):
 # Protocolo de um provedor de checagem de vazamentos — plugável, pra não
 # depender de nenhum serviço específico embutido no core
 class BreachProvider(Protocol):
+    # assinatura que qualquer provedor real (plugável) precisa implementar
     def check_domain(self, domain: str) -> dict[str, Any]: ...
 
 

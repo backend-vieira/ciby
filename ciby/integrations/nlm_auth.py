@@ -27,6 +27,7 @@ DEFAULT_TOKEN_PATH = Path.home() / ".ciby" / "nlm_token.json"
 class TokenStore:
     """Persistência simples do token OAuth em JSON (stdlib, testável)."""
 
+    # Guarda o caminho onde o token fica salvo (padrão: ~/.ciby/nlm_token.json)
     def __init__(self, path: str | Path = DEFAULT_TOKEN_PATH):
         self.path = Path(path)
 

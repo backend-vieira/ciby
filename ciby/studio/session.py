@@ -18,7 +18,9 @@ from typing import Any
 DEFAULT_SESSION_PATH = Path.home() / ".ciby" / "studio_session.json"
 
 
+# Salva/restaura qual engagement estava carregada no studio, entre reinícios
 class SessionStore:
+    # Guarda o caminho do arquivo de sessão (padrão: ~/.ciby/studio_session.json)
     def __init__(self, path: str | Path = DEFAULT_SESSION_PATH):
         self.path = Path(path)
 

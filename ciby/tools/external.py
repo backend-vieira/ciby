@@ -130,6 +130,7 @@ class ExternalTool(AutoFindingsTool):
     def build_args(self, target: str, **params: Any) -> list[str]:
         raise NotImplementedError
 
+    # subclasses implementam: transforma a saída bruta do binário em dict estruturado
     def parse(self, returncode: int, stdout: str, stderr: str) -> dict[str, Any]:
         raise NotImplementedError
 

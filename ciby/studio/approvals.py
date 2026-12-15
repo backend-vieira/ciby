@@ -31,7 +31,9 @@ class _Pending:
     decision: bool | None = None
 
 
+# Fila de pedidos de aprovação ainda sem decisão, publicando no barramento de eventos
 class PendingApprovalQueue:
+    # Começa vazia, amarrada ao barramento de eventos pra avisar a tela quando um pedido entra
     def __init__(self, events: EventBus) -> None:
         self._events = events
         self._pending: dict[str, _Pending] = {}

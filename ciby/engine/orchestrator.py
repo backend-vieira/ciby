@@ -63,6 +63,7 @@ def _tool_schema(tool: Tool) -> dict[str, Any]:
 # ferramenta que ele pedir através do MESMO Tool.execute (guardrails
 # continuam valendo), devolve o resultado pro modelo, repete até ele parar
 class Orchestrator:
+    # Guarda a engagement, o registro de ferramentas disponíveis e o modelo a usar
     def __init__(
         self,
         engagement: Engagement,

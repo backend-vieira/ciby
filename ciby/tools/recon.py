@@ -31,6 +31,7 @@ class DNSLookup(Tool):
     risk = Risk.PASSIVE
     description = "Resolve registros A/AAAA de um host (passivo)."
 
+    # Resolve A e AAAA do host via socket.getaddrinfo (sem tocar o alvo de verdade)
     def _run(self, target: str, **params: Any) -> dict[str, Any]:
         host = _extract_host(target)
         addrs: set[str] = set()
@@ -55,6 +56,7 @@ class PortScan(Tool):
     noise = Noise.MEDIUM  # conecta em cada porta; IDS de rede pode notar
     description = "TCP connect scan em uma lista curta de portas comuns."
 
+    # Tenta connect() em cada porta da lista e reporta quais responderam abertas
     def _run(
         self,
         target: str,
@@ -88,6 +90,7 @@ class HTTPFingerprint(Tool):
     risk = Risk.ACTIVE
     description = "Coleta status, cabeçalhos e título de um endpoint HTTP/HTTPS."
 
+    # Faz um GET simples e extrai status, cabeçalhos e <title> da resposta
     def _run(
         self, target: str, timeout: float = 5.0, **params: Any
     ) -> dict[str, Any]:

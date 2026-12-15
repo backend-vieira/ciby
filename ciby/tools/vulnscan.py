@@ -66,6 +66,7 @@ def _http_get_json(url: str, headers: dict, timeout: float = 30.0) -> Any:
 
 # Protocolo de um provedor de CVE — plugável, mesmo padrão do BreachProvider
 class VulnProvider(Protocol):
+    # assinatura que qualquer provedor real (plugável) precisa implementar
     def lookup(self, product: str, version: str) -> dict: ...
 
 
@@ -88,6 +89,7 @@ class UnconfiguredVulnProvider:
 class NVDProvider:
     """Consulta a NVD (NIST) por palavra-chave produto+versão."""
 
+    # Guarda a API key opcional (limite maior de requisições) e o tamanho da página de resultados
     def __init__(self, api_key: str | None = None, http=None, results: int = 20):
         self.api_key = api_key
         self._http = http or _http_get_json
@@ -139,6 +141,7 @@ def _nvd_score(metrics: dict) -> tuple[float | None, str]:
     return None, ""
 
 
+# Ferramenta registrada: correlaciona produto+versão com CVEs e vira findings
 class CVELookup(AutoFindingsTool):
     name = "cve_lookup"
     risk = Risk.PASSIVE  # consulta base pública de CVE; não toca o alvo

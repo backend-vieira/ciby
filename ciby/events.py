@@ -26,6 +26,7 @@ class EventBus:
     """Pub/sub thread-safe. Cada assinante tem sua própria fila — um
     assinante lento nunca atrapalha os outros nem o publicador."""
 
+    # Começa sem nenhum assinante; cada um ganha sua própria fila ao se inscrever
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._subscribers: dict[int, "queue.Queue[Event]"] = {}

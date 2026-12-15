@@ -24,7 +24,9 @@ def _safe(value: Any) -> Any:
         return str(value)
 
 
+# Executa ações em background num pool de threads, avisando o progresso via EventBus
 class JobRunner:
+    # Monta o pool de threads (padrão 4 workers) amarrado ao barramento de eventos
     def __init__(self, events: EventBus, max_workers: int = 4) -> None:
         self._events = events
         self._executor = ThreadPoolExecutor(max_workers=max_workers)
