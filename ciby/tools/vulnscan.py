@@ -31,6 +31,7 @@ _CA_BUNDLE = "/root/.ccr/ca-bundle.crt"
 NVD_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 
 
+# Converte uma nota CVSS (0-10) na Severity correspondente do ciby
 def severity_from_cvss(score: float | None) -> Severity:
     if score is None:
         return Severity.INFO
@@ -45,6 +46,7 @@ def severity_from_cvss(score: float | None) -> Severity:
     return Severity.INFO
 
 
+# Monta o contexto TLS confiando na CA local do proxy, se existir
 def _ssl_context() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
     if os.path.exists(_CA_BUNDLE):
@@ -55,12 +57,14 @@ def _ssl_context() -> ssl.SSLContext:
     return ctx
 
 
+# GET simples que devolve o corpo já decodificado como JSON
 def _http_get_json(url: str, headers: dict, timeout: float = 30.0) -> Any:
     req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
+# Protocolo de um provedor de CVE — plugável, mesmo padrão do BreachProvider
 class VulnProvider(Protocol):
     def lookup(self, product: str, version: str) -> dict: ...
 
@@ -68,6 +72,7 @@ class VulnProvider(Protocol):
 class UnconfiguredVulnProvider:
     """Padrão: não consulta nada. Explica como ativar um provedor real."""
 
+    # Sem provedor real configurado, devolve instrução em vez de dado falso
     def lookup(self, product: str, version: str) -> dict:
         return {
             "configured": False,
@@ -88,6 +93,8 @@ class NVDProvider:
         self._http = http or _http_get_json
         self.results = min(max(int(results), 1), 2000)
 
+    # Consulta a NVD por "produto versão" como palavra-chave e devolve os
+    # CVEs encontrados, cada um já com a nota CVSS extraída
     def lookup(self, product: str, version: str) -> dict:
         if not product:
             return {"configured": True, "cves": [], "error": "produto vazio"}
@@ -121,6 +128,8 @@ class NVDProvider:
         return {"configured": True, "cves": cves, "count": len(cves)}
 
 
+# Extrai (nota, severidade) do bloco de métricas da NVD, preferindo a
+# versão mais nova do CVSS disponível (v3.1 > v3.0 > v2)
 def _nvd_score(metrics: dict) -> tuple[float | None, str]:
     for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
         arr = metrics.get(key)
@@ -138,14 +147,17 @@ class CVELookup(AutoFindingsTool):
         "registra cada um como finding, com severidade pelo CVSS."
     )
 
+    # Usa o provedor injetado, ou o padrão (que não inventa dados) se nenhum for dado
     def __init__(self, provider: VulnProvider | None = None):
         self.provider = provider or UnconfiguredVulnProvider()
 
+    # Consulta o provedor de CVE para o produto+versão informados
     def _run(self, target: str, product: str = "", version: str = "",
              **params: Any) -> dict[str, Any]:
         result = self.provider.lookup(product, version)
         return {"product": product, "version": version, **result}
 
+    # Converte cada CVE encontrado num Finding, com severidade pelo CVSS
     def to_findings(self, target: str, data: dict[str, Any]) -> list[Finding]:
         host = _extract_host(target)
         product = data.get("product", "")

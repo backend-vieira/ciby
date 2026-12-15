@@ -32,6 +32,8 @@ CommandRunner = Callable[[list[str], float], tuple[int, str, str]]
 MAX_TIMEOUT = 1800.0  # teto absoluto: 30 min por comando
 
 
+# Roda o comando de verdade via subprocess, SEM shell (lista de args,
+# nunca uma string interpretada) — elimina injeção de comando por design
 def _exec_subprocess(args: list[str], timeout: float) -> tuple[int, str, str]:
     proc = subprocess.run(
         args,
@@ -44,6 +46,8 @@ def _exec_subprocess(args: list[str], timeout: float) -> tuple[int, str, str]:
     return proc.returncode, proc.stdout, proc.stderr
 
 
+# Runner padrão (executa no host); outro CommandRunner pode substituí-lo
+# (ex.: make_docker_runner), sempre com a mesma assinatura
 def _subprocess_runner(args: list[str], timeout: float) -> tuple[int, str, str]:
     return _exec_subprocess(args, timeout)
 
@@ -88,6 +92,8 @@ def make_docker_runner(
     """
     images = {**DEFAULT_DOCKER_IMAGES, **(image_map or {})}
 
+    # O CommandRunner de fato devolvido: embrulha os args originais numa
+    # chamada "docker run <hardening> <imagem> <args>" e delega a exec_fn
     def run(args: list[str], timeout: float) -> tuple[int, str, str]:
         if not args:
             raise RuntimeError("Nenhum comando para executar no container.")
@@ -116,6 +122,7 @@ class ExternalTool(AutoFindingsTool):
     binary: str = ""
     timeout: float = 300.0
 
+    # Usa o runner injetado (ex.: um container Docker), ou o padrão (host) se nenhum for dado
     def __init__(self, runner: CommandRunner | None = None):
         self._runner = runner or _subprocess_runner
 
@@ -126,6 +133,8 @@ class ExternalTool(AutoFindingsTool):
     def parse(self, returncode: int, stdout: str, stderr: str) -> dict[str, Any]:
         raise NotImplementedError
 
+    # Checa se o binário existe (só quando roda no host), monta os args,
+    # executa com timeout e devolve o resultado já parseado pela subclasse
     def _run(self, target: str, **params: Any) -> dict[str, Any]:
         if self._runner is _subprocess_runner and shutil.which(self.binary) is None:
             raise RuntimeError(
@@ -143,6 +152,7 @@ class ExternalTool(AutoFindingsTool):
 # -- nmap ------------------------------------------------------------------
 
 
+# Varredura de portas/serviços via nmap -sV (sem scripts NSE perigosos)
 class NmapScan(ExternalTool):
     name = "nmap_scan"
     binary = "nmap"
@@ -151,6 +161,8 @@ class NmapScan(ExternalTool):
     description = "Varredura de portas e serviços (nmap -sV). Sem scripts perigosos."
     timeout = 600.0
 
+    # Monta "nmap -Pn -sV -T4 -oX - [-p portas | --top-ports N] host" —
+    # saída em XML para parsing estruturado, sem --script (nada de NSE arriscado)
     def build_args(self, target: str, top_ports: int = 1000,
                    ports: list[int] | None = None, **params: Any) -> list[str]:
         host = _extract_host(target)
@@ -164,6 +176,7 @@ class NmapScan(ExternalTool):
         args.append(host)
         return args
 
+    # Faz o parse do XML do nmap e extrai só as portas marcadas como "open"
     def parse(self, returncode: int, stdout: str, stderr: str) -> dict[str, Any]:
         if not stdout.strip():
             return {"ports": [], "error": stderr.strip()[:300] or "sem saída"}
@@ -190,6 +203,8 @@ class NmapScan(ExternalTool):
 # -- nuclei ----------------------------------------------------------------
 
 
+# Detecção de vulnerabilidades via templates do nuclei, sempre excluindo
+# os marcados como dos/fuzz/intrusive
 class NucleiScan(ExternalTool):
     name = "nuclei_scan"
     binary = "nuclei"
@@ -201,6 +216,9 @@ class NucleiScan(ExternalTool):
     #: tags perigosas sempre excluídas (sem DoS/fuzzing/intrusivo)
     EXCLUDE_TAGS = "dos,fuzz,intrusive"
 
+    # Monta "nuclei -u alvo -jsonl -silent -severity ... -exclude-tags ...
+    # -rate-limit N" — saída JSONL (uma linha por match) e sempre com as
+    # tags perigosas excluídas
     def build_args(self, target: str, severity: str = "low,medium,high,critical",
                    rate_limit: int = 100, **params: Any) -> list[str]:
         allowed = {"info", "low", "medium", "high", "critical"}
@@ -212,6 +230,7 @@ class NucleiScan(ExternalTool):
             "-rate-limit", str(min(max(int(rate_limit), 1), 500)),
         ]
 
+    # Faz o parse de cada linha JSONL da saída do nuclei
     def parse(self, returncode: int, stdout: str, stderr: str) -> dict[str, Any]:
         import json
 
@@ -226,6 +245,8 @@ class NucleiScan(ExternalTool):
                 continue
         return {"matches": matches, "count": len(matches)}
 
+    # Converte cada match do nuclei num Finding, mapeando a severidade do
+    # template (info/low/medium/high/critical) direto para Severity
     def to_findings(self, target: str, data: dict[str, Any]) -> list[Finding]:
         out = []
         for m in data.get("matches", []):
@@ -250,6 +271,7 @@ class NucleiScan(ExternalTool):
 # -- descoberta de conteúdo (gobuster) ------------------------------------
 
 
+# Descoberta de diretórios/arquivos por força bruta de wordlist (gobuster dir)
 class GobusterDir(ExternalTool):
     name = "gobuster_dir"
     binary = "gobuster"
@@ -258,6 +280,7 @@ class GobusterDir(ExternalTool):
     description = "Descoberta de diretórios/arquivos (gobuster dir). Requer wordlist."
     timeout = 600.0
 
+    # Exige uma wordlist existente no disco; monta "gobuster dir -u alvo -w wordlist"
     def build_args(self, target: str, wordlist: str = "", **params: Any) -> list[str]:
         if not wordlist:
             raise RuntimeError("gobuster_dir exige o parâmetro 'wordlist'.")
@@ -266,6 +289,7 @@ class GobusterDir(ExternalTool):
             raise RuntimeError(f"wordlist não encontrada: {wordlist}")
         return ["gobuster", "dir", "-u", target, "-w", wordlist, "-q", "-z"]
 
+    # Extrai da saída do gobuster só as linhas que são caminhos encontrados
     def parse(self, returncode: int, stdout: str, stderr: str) -> dict[str, Any]:
         paths = []
         for line in stdout.splitlines():

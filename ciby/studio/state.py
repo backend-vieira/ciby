@@ -25,6 +25,8 @@ logger = logging.getLogger("ciby.studio")
 
 
 class StudioState:
+    # Monta os componentes do studio (barramento de eventos, fila de
+    # aprovação, runner de jobs em background) e começa sem engagement carregada
     def __init__(self, session_store: SessionStore | None = None) -> None:
         self.events = EventBus()
         self.approval_queue = PendingApprovalQueue(self.events)
@@ -40,6 +42,8 @@ class StudioState:
         self.session_store = session_store
         self.last_config_text: str | None = None
 
+    # Busca uma ferramenta pelo nome no registro atual (nativas + plugins);
+    # erro claro se não existir, em vez de deixar quebrar mais adiante
     def require_tool(self, name: str) -> Tool:
         tool = self.registry.get(name)
         if tool is None:
@@ -49,6 +53,7 @@ class StudioState:
             )
         return tool
 
+    # Garante que já há uma engagement carregada antes de rodar qualquer ação
     def require_engagement(self) -> Engagement:
         if self.engagement is None:
             raise CibyError(
@@ -112,6 +117,7 @@ class StudioState:
             logger.warning("não foi possível restaurar a sessão salva: %s", exc)
             return False
 
+    # Resumo do estado atual pra expor na API (sem engagement = {"loaded": False})
     def status(self) -> dict[str, Any]:
         eng = self.engagement
         if eng is None:

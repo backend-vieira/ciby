@@ -32,23 +32,28 @@ from ciby.studio.state import StudioState
 STATIC_DIR = Path(__file__).parent / "static"
 
 
+# Corpo de POST /api/engagement: a config bruta (YAML/JSON) e se ativa auto-approve
 class EngagementIn(BaseModel):
     config: str  # texto YAML ou JSON, igual ao conteúdo de um engagement.yaml
     auto_approve_active: bool = False
 
 
+# Corpo base com só o alvo — reaproveitado por recon/osint e outras ações simples
 class TargetIn(BaseModel):
     target: str
 
 
+# Corpo de POST /api/actions/recon
 class ReconIn(TargetIn):
     pass
 
 
+# Corpo de POST /api/actions/osint
 class OsintIn(TargetIn):
     pass
 
 
+# Corpo de POST /api/actions/scan (nmap + nuclei, e gobuster se houver wordlist)
 class ScanIn(TargetIn):
     top_ports: int = 1000
     severity: str = "low,medium,high,critical"
@@ -57,6 +62,7 @@ class ScanIn(TargetIn):
     docker_network: str | None = None
 
 
+# Corpo de POST /api/actions/exploit/sqli
 class ExploitSqliIn(TargetIn):
     data: str = ""
     dump_table: str = ""
@@ -66,10 +72,12 @@ class ExploitSqliIn(TargetIn):
     docker_network: str | None = None
 
 
+# Corpo de POST /api/actions/exploit/{xss,ssrf}: alvo + nome do parâmetro a testar
 class ExploitParamIn(TargetIn):
     param: str
 
 
+# Corpo de POST /api/actions/postexploit — exige acknowledge_foothold=true
 class PostExploitIn(BaseModel):
     host: str
     check: str  # "privesc" | "persistence" | "lateral"
@@ -81,19 +89,23 @@ class PostExploitIn(BaseModel):
     docker_network: str | None = None
 
 
+# Corpo de POST /api/actions/vuln-scan: produto/versão a buscar na NVD
 class VulnScanIn(TargetIn):
     product: str = ""
     version: str = ""
 
 
+# Corpo de POST /api/report: caminho de saída do relatório
 class ReportIn(BaseModel):
     output: str = "report.md"
 
 
+# Corpo de POST /api/approvals/{id}/decide: aprova ou rejeita uma ação pendente
 class ApprovalDecisionIn(BaseModel):
     approved: bool
 
 
+# Corpo de POST /api/chat: mensagem em linguagem natural pro orquestrador de IA
 class ChatIn(BaseModel):
     message: str
 
@@ -109,18 +121,22 @@ def create_app(session_store: Any | None = None) -> "FastAPI":
     if session_store is not None:
         state.restore_session()
 
+    # Converte qualquer CibyError (escopo, aprovação negada, etc.) em HTTP 400 ao invés de 500
     @app.exception_handler(CibyError)
     async def _ciby_error_handler(request: Request, exc: CibyError) -> JSONResponse:
         return JSONResponse(status_code=400, content={"detail": str(exc)})
 
+    # Healthcheck simples — usado pelo frontend pra saber se a API está de pé
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         return {"ok": True}
 
+    # Status atual da engagement carregada (ou {"loaded": False})
     @app.get("/api/engagement")
     def get_engagement() -> dict[str, Any]:
         return state.status()
 
+    # Carrega uma nova engagement a partir da config enviada
     @app.post("/api/engagement")
     def post_engagement(body: EngagementIn) -> dict[str, Any]:
         try:
@@ -151,20 +167,24 @@ def create_app(session_store: Any | None = None) -> "FastAPI":
             state.session_store.clear()
         return {"ok": True}
 
+    # Dispara fn em background via JobRunner e devolve o id pro cliente acompanhar pelo WS
     def _job(name: str, fn) -> dict[str, str]:
         job_id = state.jobs.submit(name, fn)
         return {"job_id": job_id}
 
+    # Fase de reconhecimento em background
     @app.post("/api/actions/recon")
     def post_recon(body: ReconIn) -> dict[str, str]:
         eng = state.require_engagement()
         return _job("recon", lambda: actions.recon(eng, body.target))
 
+    # Fase de OSINT em background
     @app.post("/api/actions/osint")
     def post_osint(body: OsintIn) -> dict[str, str]:
         eng = state.require_engagement()
         return _job("osint", lambda: actions.osint(eng, body.target))
 
+    # Fase de varredura (nmap/nuclei/gobuster) em background
     @app.post("/api/actions/scan")
     def post_scan(body: ScanIn) -> dict[str, str]:
         eng = state.require_engagement()
@@ -174,6 +194,7 @@ def create_app(session_store: Any | None = None) -> "FastAPI":
             docker_network=body.docker_network,
         ))
 
+    # Exploração de SQL injection via sqlmap em background
     @app.post("/api/actions/exploit/sqli")
     def post_exploit_sqli(body: ExploitSqliIn) -> dict[str, str]:
         eng = state.require_engagement()
@@ -183,6 +204,7 @@ def create_app(session_store: Any | None = None) -> "FastAPI":
             docker_network=body.docker_network,
         ))
 
+    # Exploração de XSS refletido em background
     @app.post("/api/actions/exploit/xss")
     def post_exploit_xss(body: ExploitParamIn) -> dict[str, str]:
         eng = state.require_engagement()
@@ -190,6 +212,7 @@ def create_app(session_store: Any | None = None) -> "FastAPI":
             eng, body.target, param=body.param,
         ))
 
+    # Exploração de SSRF em background
     @app.post("/api/actions/exploit/ssrf")
     def post_exploit_ssrf(body: ExploitParamIn) -> dict[str, str]:
         eng = state.require_engagement()
@@ -197,6 +220,7 @@ def create_app(session_store: Any | None = None) -> "FastAPI":
             eng, body.target, param=body.param,
         ))
 
+    # Pós-exploração em background — exige confirmação explícita de foothold
     @app.post("/api/actions/postexploit")
     def post_postexploit(body: PostExploitIn) -> dict[str, str]:
         if not body.acknowledge_foothold:
@@ -215,6 +239,7 @@ def create_app(session_store: Any | None = None) -> "FastAPI":
             docker=body.docker, docker_network=body.docker_network,
         ))
 
+    # Busca de CVEs (NVD) em background
     @app.post("/api/actions/vuln-scan")
     def post_vuln_scan(body: VulnScanIn) -> dict[str, str]:
         eng = state.require_engagement()
@@ -222,11 +247,13 @@ def create_app(session_store: Any | None = None) -> "FastAPI":
             eng, body.target, product=body.product, version=body.version,
         ))
 
+    # Geração do relatório final em background
     @app.post("/api/report")
     def post_report(body: ReportIn) -> dict[str, str]:
         eng = state.require_engagement()
         return _job("report", lambda: actions.report(eng, body.output))
 
+    # Lista os achados registrados na engagement atual
     @app.get("/api/findings")
     def get_findings() -> list[dict[str, Any]]:
         eng = state.require_engagement()
@@ -242,6 +269,7 @@ def create_app(session_store: Any | None = None) -> "FastAPI":
             for f in eng.findings.list()
         ]
 
+    # Devolve o caderno de bordo da engagement (Markdown) pra exibir no frontend
     @app.get("/api/notebook")
     def get_notebook() -> dict[str, str]:
         eng = state.require_engagement()
@@ -249,10 +277,12 @@ def create_app(session_store: Any | None = None) -> "FastAPI":
             return {"markdown": ""}
         return {"markdown": Path(eng.notebook.path).read_text(encoding="utf-8")}
 
+    # Lista as aprovações pendentes (ações que travaram esperando decisão humana)
     @app.get("/api/approvals")
     def get_approvals() -> list[dict[str, Any]]:
         return state.approval_queue.list_pending()
 
+    # Aprova ou rejeita uma ação pendente pelo id
     @app.post("/api/approvals/{approval_id}/decide")
     def post_decide(approval_id: str, body: ApprovalDecisionIn) -> dict[str, bool]:
         ok = state.approval_queue.decide(approval_id, body.approved)
@@ -280,16 +310,19 @@ def create_app(session_store: Any | None = None) -> "FastAPI":
         target = body.get("target", "")
         params = {k: v for k, v in body.items() if k != "target"}
 
+        # Roda a ferramenta escolhida e empacota o resultado como dict
         def _run() -> dict[str, Any]:
             res = tool.execute(eng, target, **params)
             return {"ok": res.ok, "data": res.data, "error": res.error}
 
         return _job(f"tool:{name}", _run)
 
+    # Envia a mensagem pro orquestrador de IA, que decide quais ferramentas rodar
     @app.post("/api/chat")
     def post_chat(body: ChatIn) -> dict[str, str]:
         eng = state.require_engagement()
 
+        # Monta o orquestrador e processa a mensagem do usuário
         def _run() -> str:
             from ciby.engine.orchestrator import Orchestrator
 
@@ -298,6 +331,7 @@ def create_app(session_store: Any | None = None) -> "FastAPI":
 
         return _job("chat", _run)
 
+    # Canal WebSocket que empurra os eventos do EventBus pro frontend em tempo real
     @app.websocket("/ws/events")
     async def ws_events(ws: WebSocket) -> None:
         await ws.accept()
@@ -318,6 +352,7 @@ def create_app(session_store: Any | None = None) -> "FastAPI":
     return app
 
 
+# Sobe o servidor do studio (uvicorn), restaurando a sessão salva se houver
 def run_studio(host: str = "127.0.0.1", port: int = 8765) -> None:
     import uvicorn
 

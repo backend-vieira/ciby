@@ -30,9 +30,11 @@ class TokenStore:
     def __init__(self, path: str | Path = DEFAULT_TOKEN_PATH):
         self.path = Path(path)
 
+    # True se já existe um token salvo neste caminho
     def exists(self) -> bool:
         return self.path.exists()
 
+    # Grava o token no disco com permissão 600 (só o dono lê) — é um segredo
     def save(self, authorized_user_json: str) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(authorized_user_json, encoding="utf-8")
@@ -41,6 +43,7 @@ class TokenStore:
         except OSError:
             pass
 
+    # Lê o token salvo; levanta erro claro se 'ciby nlm-login' nunca rodou
     def load_info(self) -> dict:
         if not self.exists():
             raise NotebookLMError(

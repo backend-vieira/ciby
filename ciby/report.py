@@ -22,6 +22,8 @@ _SEV_LABEL = {
 }
 
 
+# Monta o relatório completo em Markdown: cabeçalho com dados do cliente,
+# sumário executivo (contagem por severidade) e uma seção detalhada por finding
 def render_markdown(
     engagement_name: str,
     authorization: Authorization,

@@ -16,6 +16,7 @@ from enum import Enum
 from typing import Callable, Protocol
 
 
+# Nível de risco de uma ação: controla se roda sozinha ou exige aprovação humana
 class Risk(str, Enum):
     PASSIVE = "passive"
     ACTIVE = "active"
@@ -36,6 +37,7 @@ class Noise(str, Enum):
     HIGH = "high"
 
 
+# Pedido de aprovação enviado ao humano (ou ao callback) antes de uma ação arriscada
 @dataclass(frozen=True)
 class ApprovalRequest:
     tool: str
@@ -45,7 +47,9 @@ class ApprovalRequest:
     params: dict
 
 
+# Protocolo do callback que decide aprovar/negar — a CLI usa cli_prompt, o studio usa a fila de aprovação
 class ApprovalCallback(Protocol):
+    # Recebe o pedido e devolve True (autoriza) ou False (nega)
     def __call__(self, request: ApprovalRequest) -> bool: ...
 
 
@@ -85,6 +89,8 @@ class ApprovalPolicy:
     dry_run: bool = False
 
     def __post_init__(self) -> None:
+        # Valida a própria config assim que é criada: nunca deixa
+        # Risk.INTRUSIVE entrar na lista de auto-aprovação
         if Risk.INTRUSIVE in self.auto_approve:
             raise ValueError(
                 "Risk.INTRUSIVE não pode estar em auto_approve. Ações "
@@ -93,9 +99,12 @@ class ApprovalPolicy:
             )
 
     def requires_human(self, risk: Risk) -> bool:
+        # True se este nível de risco não está na lista de auto-aprovação
         return risk not in self.auto_approve
 
     def authorize(self, request: ApprovalRequest) -> bool:
+        # Decide se a ação pode rodar: dry-run bloqueia tudo, risco
+        # auto-aprovado passa direto, o resto pergunta ao callback
         # Dry-run nunca executa: só auditamos a intenção da ação.
         if self.dry_run:
             return False

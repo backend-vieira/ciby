@@ -29,6 +29,7 @@ from ciby.tools.base import Tool
 _CA_BUNDLE = "/root/.ccr/ca-bundle.crt"
 
 
+# Monta o contexto TLS confiando na CA local do proxy, se existir
 def _ssl_context() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
     # Em ambientes com proxy TLS (ex.: container do Claude Code), confia na CA local.
@@ -40,6 +41,7 @@ def _ssl_context() -> ssl.SSLContext:
     return ctx
 
 
+# GET simples que devolve o corpo já decodificado como JSON
 def _http_get_json(url: str, timeout: float = 20.0) -> Any:
     req = urllib.request.Request(url, headers={"User-Agent": "ciby-osint"})
     # urllib respeita HTTP_PROXY/HTTPS_PROXY do ambiente automaticamente.
@@ -48,6 +50,7 @@ def _http_get_json(url: str, timeout: float = 20.0) -> Any:
     return json.loads(raw)
 
 
+# Enumera subdomínios de um domínio via Certificate Transparency (dado público)
 class SubdomainEnum(Tool):
     name = "subdomain_enum"
     risk = Risk.PASSIVE  # consulta logs públicos de CT, não toca o alvo
@@ -56,6 +59,8 @@ class SubdomainEnum(Tool):
         "Transparency (crt.sh). Dado público; não interage com o alvo."
     )
 
+    # Consulta o crt.sh (logs públicos de Certificate Transparency) e filtra
+    # só os nomes que de fato pertencem ao domínio autorizado
     def _run(self, target: str, **params: Any) -> dict[str, Any]:
         domain = _extract_host(target)
         url = f"https://crt.sh/?q=%25.{domain}&output=json"
@@ -82,6 +87,8 @@ class SubdomainEnum(Tool):
 # -- checagem de vazamentos (plugável) ------------------------------------
 
 
+# Protocolo de um provedor de checagem de vazamentos — plugável, pra não
+# depender de nenhum serviço específico embutido no core
 class BreachProvider(Protocol):
     def check_domain(self, domain: str) -> dict[str, Any]: ...
 
@@ -89,6 +96,7 @@ class BreachProvider(Protocol):
 class UnconfiguredBreachProvider:
     """Provedor padrão: não inventa dados. Explica como configurar um real."""
 
+    # Sem provedor real configurado, devolve instrução em vez de dado falso
     def check_domain(self, domain: str) -> dict[str, Any]:
         return {
             "configured": False,
@@ -101,6 +109,7 @@ class UnconfiguredBreachProvider:
         }
 
 
+# Verifica vazamentos de contas do DOMÍNIO (nunca de uma pessoa específica)
 class DomainBreachCheck(Tool):
     name = "domain_breach_check"
     risk = Risk.PASSIVE
@@ -110,9 +119,11 @@ class DomainBreachCheck(Tool):
         "comprove posse do domínio."
     )
 
+    # Usa o provedor injetado, ou o padrão (que não inventa dados) se nenhum for dado
     def __init__(self, provider: BreachProvider | None = None):
         self.provider = provider or UnconfiguredBreachProvider()
 
+    # Extrai o domínio do alvo (ou do e-mail, se vier um) e consulta o provedor
     def _run(self, target: str, **params: Any) -> dict[str, Any]:
         host = _extract_host(target)
         # Se vier um e-mail, o domínio dele precisa ser o alvo (já em escopo).

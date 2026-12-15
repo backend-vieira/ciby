@@ -39,10 +39,12 @@ from ciby.exceptions import CibyError
 HttpFn = Callable[[str, str, dict, bytes | None], tuple[int, str]]
 
 
+# Erro específico desta integração (herda de CibyError)
 class NotebookLMError(CibyError):
     pass
 
 
+# Monta o contexto TLS usando o CA bundle do proxy do ambiente, se existir
 def _ssl_context() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
     if os.path.exists(_CA_BUNDLE):
@@ -53,6 +55,8 @@ def _ssl_context() -> ssl.SSLContext:
     return ctx
 
 
+# Implementação padrão da camada HTTP (usa urllib) — pode ser trocada por
+# uma função fake nos testes, sem precisar de rede nem token de verdade
 def _default_http(method: str, url: str, headers: dict, body: bytes | None):
     req = urllib.request.Request(url, method=method, headers=headers, data=body)
     try:
@@ -73,6 +77,7 @@ class NotebookLMClient:
         version: str = API_VERSION,
         http: HttpFn | None = None,
     ):
+        # Exige um token OAuth não vazio — a API não aceita API key
         if not token:
             raise NotebookLMError(
                 "Token OAuth ausente. Obtenha um token com o escopo "
@@ -84,6 +89,8 @@ class NotebookLMClient:
 
     # -- baixo nível -------------------------------------------------------
 
+    # Monta e envia a requisição HTTP com o Bearer token, e traduz os
+    # erros HTTP mais comuns (403/404) em mensagens claras pro usuário
     def _request(self, method: str, path: str, params: dict | None = None,
                  payload: dict | None = None) -> Any:
         url = self.base + path
@@ -115,13 +122,16 @@ class NotebookLMClient:
 
     # -- PULL (leitura) ----------------------------------------------------
 
+    # Lista todos os notebooks da conta autenticada
     def list_notebooks(self) -> list[dict]:
         data = self._request("GET", "/notebooks")
         return data.get("notebooks", data) if isinstance(data, dict) else data
 
+    # Busca os metadados de um notebook específico pelo id
     def get_notebook(self, notebook_id: str) -> dict:
         return self._request("GET", f"/notebooks/{notebook_id}")
 
+    # Lista as fontes (documentos/URLs) já adicionadas a um notebook
     def list_sources(self, notebook_id: str) -> list[dict]:
         data = self._request("GET", f"/notebooks/{notebook_id}/sources")
         return data.get("sources", data) if isinstance(data, dict) else data

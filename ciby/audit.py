@@ -19,10 +19,12 @@ from typing import Any
 GENESIS = "0" * 64
 
 
+# Timestamp UTC no formato ISO 8601, usado em todo registro de auditoria
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# Um registro individual da trilha de auditoria (uma linha do arquivo JSONL)
 @dataclass
 class AuditEvent:
     ts: str
@@ -38,6 +40,8 @@ class AuditEvent:
     hash: str = ""
 
     def compute_hash(self) -> str:
+        # Calcula o SHA-256 do próprio conteúdo (exceto o campo 'hash'),
+        # o elo que encadeia este evento ao anterior (via prev_hash)
         payload = {k: v for k, v in asdict(self).items() if k != "hash"}
         blob = json.dumps(payload, sort_keys=True, ensure_ascii=False)
         return hashlib.sha256(blob.encode("utf-8")).hexdigest()
@@ -47,6 +51,8 @@ class AuditLog:
     """Logger append-only em JSONL. Thread-safe."""
 
     def __init__(self, path: str | os.PathLike, engagement: str):
+        # Abre (ou cria) o arquivo de auditoria e recupera o hash do
+        # último evento gravado, para continuar a cadeia de onde parou
         self.path = Path(path)
         self.engagement = engagement
         self._lock = threading.Lock()
@@ -54,6 +60,8 @@ class AuditLog:
         self._last_hash = self._read_last_hash()
 
     def _read_last_hash(self) -> str:
+        # Lê o arquivo JSONL do início ao fim e devolve o hash da última
+        # linha válida (ou GENESIS se o arquivo ainda não existe)
         if not self.path.exists():
             return GENESIS
         last = GENESIS
@@ -78,6 +86,8 @@ class AuditLog:
         actor: str = "ai:ciby",
         detail: dict[str, Any] | None = None,
     ) -> AuditEvent:
+        # Monta o evento, calcula seu hash encadeado ao anterior, grava
+        # a linha no arquivo (append-only) e atualiza o último hash em memória
         with self._lock:
             ev = AuditEvent(
                 ts=_now(),

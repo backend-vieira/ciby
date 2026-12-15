@@ -22,6 +22,8 @@ from ciby.approval import ApprovalRequest
 from ciby.events import EventBus
 
 
+# Um pedido de aprovação ainda em espera: guarda a requisição original, o
+# Event que a thread bloqueada aguarda, e a decisão (preenchida por decide())
 @dataclass
 class _Pending:
     request: ApprovalRequest
@@ -54,6 +56,7 @@ class PendingApprovalQueue:
             self._pending.pop(pid, None)
         return bool(pending.decision)
 
+    # Lista os pedidos ainda em espera, para a tela de Aprovações do studio
     def list_pending(self) -> list[dict[str, Any]]:
         with self._lock:
             items = list(self._pending.items())

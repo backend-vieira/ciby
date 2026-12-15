@@ -44,6 +44,8 @@ _SEV_COLOR = {
 }
 
 
+# Monta a folha de estilos do PDF (título, cabeçalhos, texto de metadados)
+# a partir do padrão do reportlab, com alguns ajustes de espaçamento
 def _styles():
     ss = getSampleStyleSheet()
     ss.add(ParagraphStyle(
@@ -61,6 +63,9 @@ def _styles():
     return ss
 
 
+# Gera o PDF do zero (direto dos dados, sem passar pelo Markdown): mesma
+# estrutura do relatório Markdown — cabeçalho, sumário executivo e uma
+# seção por finding, cada uma colorida pela severidade
 def render_pdf(
     out_path: str | Path,
     *,

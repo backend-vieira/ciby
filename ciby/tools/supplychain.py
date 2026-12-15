@@ -31,6 +31,7 @@ OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
 _MAX_PACKAGES = 200
 
 
+# Monta o contexto TLS confiando na CA local do proxy, se existir
 def _ssl_context() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
     if os.path.exists(_CA_BUNDLE):
@@ -41,6 +42,7 @@ def _ssl_context() -> ssl.SSLContext:
     return ctx
 
 
+# POST com corpo JSON que devolve a resposta já decodificada como JSON
 def _http_post_json(url: str, payload: dict, timeout: float = 30.0) -> Any:
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
@@ -93,11 +95,13 @@ _PARSERS = {
 }
 
 
+# Protocolo de um provedor de vulnerabilidades de dependência — plugável
 class VulnDependencyProvider(Protocol):
     def lookup_batch(self, packages: list[tuple[str, str]], ecosystem: str) -> list[dict]: ...
 
 
 class UnconfiguredDependencyProvider:
+    # Sem provedor real configurado, não inventa dado: devolve lista vazia
     def lookup_batch(self, packages: list[tuple[str, str]], ecosystem: str) -> list[dict]:
         return []
 
@@ -108,6 +112,8 @@ class OSVProvider:
     def __init__(self, http=None):
         self._http = http or _http_post_json
 
+    # Manda todos os pacotes numa única requisição em lote ao OSV.dev e
+    # devolve, para cada um, a lista de vulnerabilidades conhecidas (se houver)
     def lookup_batch(self, packages: list[tuple[str, str]], ecosystem: str) -> list[dict]:
         if not packages:
             return []
@@ -133,6 +139,8 @@ class OSVProvider:
         return out
 
 
+# Extrai a severidade de uma vulnerabilidade OSV (muitas vêm de GitHub
+# Advisory e carregam esse campo); sem ela, assume MEDIUM por cautela
 def _osv_severity(vuln: dict) -> str:
     sev = ((vuln.get("database_specific") or {}).get("severity") or "").upper()
     if sev in ("CRITICAL", "HIGH", "MEDIUM", "LOW"):
@@ -155,9 +163,12 @@ class DependencyScan(AutoFindingsTool):
         "OSV.dev — OWASP A03:2025 (Falhas na Cadeia de Suprimentos)."
     )
 
+    # Usa o provedor injetado, ou o padrão (que não inventa dado) se nenhum for dado
     def __init__(self, provider: VulnDependencyProvider | None = None):
         self.provider = provider or UnconfiguredDependencyProvider()
 
+    # Faz o parse do manifest (requirements.txt ou package.json) e consulta
+    # o provedor em lote para todos os pacotes extraídos de uma vez
     def _run(
         self, target: str, manifest: str = "", format: str = "requirements",
         **params: Any,
@@ -176,6 +187,7 @@ class DependencyScan(AutoFindingsTool):
             "results": results,
         }
 
+    # Converte cada vulnerabilidade de cada pacote num Finding
     def to_findings(self, target: str, data: dict[str, Any]) -> list[Finding]:
         host = _extract_host(target)
         out = []

@@ -24,6 +24,7 @@ from ciby.tools.base import AutoFindingsTool
 _CA_BUNDLE = "/root/.ccr/ca-bundle.crt"
 
 
+# Monta o contexto TLS confiando na CA local do proxy, se existir
 def _ssl_context() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
     if os.path.exists(_CA_BUNDLE):
@@ -34,6 +35,8 @@ def _ssl_context() -> ssl.SSLContext:
     return ctx
 
 
+# Decompõe a URL/host do alvo em (esquema, host, porta, caminho) —
+# assume HTTPS e porta padrão quando o alvo vem sem esquema explícito
 def _split_url(target: str) -> tuple[str, str, int, str]:
     parsed = urlparse(target if "://" in target else f"https://{target}")
     scheme = parsed.scheme or "https"
@@ -101,6 +104,7 @@ _SECURITY_HEADERS = {
 }
 
 
+# Confere quais cabeçalhos de segurança HTTP comuns estão ausentes na resposta
 class SecurityHeadersCheck(AutoFindingsTool):
     name = "security_headers_check"
     risk = Risk.PASSIVE  # só lê a resposta HTTP normal, sem payload nem path extra
@@ -110,11 +114,15 @@ class SecurityHeadersCheck(AutoFindingsTool):
         "(HSTS, CSP, X-Frame-Options, ...) — OWASP A02:2025."
     )
 
+    # Faz um GET normal e lista quais cabeçalhos da lista _SECURITY_HEADERS
+    # não vieram na resposta
     def _run(self, target: str, **params: Any) -> dict[str, Any]:
         res = http_request(target)
         missing = [h for h in _SECURITY_HEADERS if h not in res["headers"]]
         return {"url": res["url"], "status": res["status"], "missing": missing}
 
+    # Um Finding por cabeçalho ausente, com a severidade/CWE/recomendação já
+    # pré-definida em _SECURITY_HEADERS
     def to_findings(self, target: str, data: dict[str, Any]) -> list[Finding]:
         host = _extract_host(target)
         out = []
@@ -135,6 +143,7 @@ class SecurityHeadersCheck(AutoFindingsTool):
 # -- A02: flags de cookie -------------------------------------------------
 
 
+# Extrai se um cabeçalho Set-Cookie tem as flags Secure/HttpOnly/SameSite
 def _parse_cookie_flags(set_cookie: str) -> dict[str, bool]:
     low = set_cookie.lower()
     return {
@@ -144,6 +153,7 @@ def _parse_cookie_flags(set_cookie: str) -> dict[str, bool]:
     }
 
 
+# Confere, cookie por cookie, se faltam as flags Secure/HttpOnly/SameSite
 class CookieFlagsCheck(AutoFindingsTool):
     name = "cookie_flags_check"
     risk = Risk.PASSIVE
@@ -153,6 +163,7 @@ class CookieFlagsCheck(AutoFindingsTool):
         "alvo envia — OWASP A02:2025."
     )
 
+    # Faz um GET normal e extrai as flags de cada cookie que o servidor mandar
     def _run(self, target: str, **params: Any) -> dict[str, Any]:
         res = http_request(target)
         cookies = []
@@ -162,6 +173,8 @@ class CookieFlagsCheck(AutoFindingsTool):
             cookies.append({"name": name, "raw": raw, **flags})
         return {"url": res["url"], "cookies": cookies}
 
+    # Um Finding por cookie com flag(s) faltando — severidade MEDIUM se
+    # faltar Secure ou HttpOnly, LOW se só faltar SameSite
     def to_findings(self, target: str, data: dict[str, Any]) -> list[Finding]:
         host = _extract_host(target)
         out = []
@@ -208,6 +221,8 @@ _EXPOSURE_PATHS = {
 }
 
 
+# Testa uma lista curta e fixa de caminhos sensíveis (.git/HEAD, .env,
+# backup.zip) para ver se algum está publicado e acessível de verdade
 class GitExposureCheck(AutoFindingsTool):
     name = "git_exposure_check"
     risk = Risk.ACTIVE  # testa caminhos além do normal da aplicação
@@ -217,6 +232,9 @@ class GitExposureCheck(AutoFindingsTool):
         "(.git/HEAD, .env, backups) — OWASP A01:2025."
     )
 
+    # GET em cada caminho da lista; só marca como exposto se o status for
+    # 200 E o conteúdo confirmar que é mesmo o arquivo esperado (evita
+    # falso positivo de página de erro 200 genérica)
     def _run(self, target: str, **params: Any) -> dict[str, Any]:
         found = []
         for path, (confirm, cwe, rec) in _EXPOSURE_PATHS.items():
@@ -229,6 +247,7 @@ class GitExposureCheck(AutoFindingsTool):
             found.append({"path": path, "status": res["status"], "exposed": exposed})
         return {"checked": found}
 
+    # Um Finding de severidade HIGH por caminho confirmado como exposto
     def to_findings(self, target: str, data: dict[str, Any]) -> list[Finding]:
         host = _extract_host(target)
         out = []
@@ -252,6 +271,9 @@ class GitExposureCheck(AutoFindingsTool):
 # -- A01: CORS mal configurado --------------------------------------------
 
 
+# Manda um Origin aleatório (nunca visto pelo servidor) e vê se ele é
+# refletido de volta em Access-Control-Allow-Origin — sinal de CORS
+# permissivo demais, pior ainda se vier junto com Allow-Credentials: true
 class CorsMisconfigCheck(AutoFindingsTool):
     name = "cors_misconfig_check"
     risk = Risk.ACTIVE  # envia um Origin arbitrário, não só lê a resposta normal
@@ -261,6 +283,8 @@ class CorsMisconfigCheck(AutoFindingsTool):
         "em Access-Control-Allow-Origin (com ou sem credentials) — OWASP A01:2025."
     )
 
+    # Gera um Origin de teste único (token aleatório) e verifica se o
+    # servidor o reflete de volta, com ou sem credentials
     def _run(self, target: str, **params: Any) -> dict[str, Any]:
         probe_origin = f"https://ciby-cors-probe-{secrets.token_hex(4)}.example"
         res = http_request(target, extra_headers={"Origin": probe_origin})
@@ -274,6 +298,8 @@ class CorsMisconfigCheck(AutoFindingsTool):
             "wildcard_with_credentials": acao == "*" and acac,
         }
 
+    # Até dois findings: Origin refletido arbitrariamente, e/ou o caso mais
+    # grave de wildcard '*' combinado com credentials na mesma resposta
     def to_findings(self, target: str, data: dict[str, Any]) -> list[Finding]:
         host = _extract_host(target)
         out = []

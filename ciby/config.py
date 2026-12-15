@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 
+# Lê a engagement a partir de um arquivo no disco (YAML ou JSON, pela extensão)
 def load_config(path: str | Path) -> dict[str, Any]:
     p = Path(path)
     text = p.read_text(encoding="utf-8")

@@ -25,6 +25,7 @@ from ciby.tools.base import Tool
 DEFAULT_PORTS = [21, 22, 25, 53, 80, 110, 143, 443, 445, 3306, 3389, 8080, 8443]
 
 
+# Resolve DNS do alvo (A/AAAA) — não toca o alvo de verdade, só o DNS
 class DNSLookup(Tool):
     name = "dns_lookup"
     risk = Risk.PASSIVE
@@ -46,6 +47,8 @@ class DNSLookup(Tool):
         return {"host": host, "addresses": sorted(addrs)}
 
 
+# Tenta conectar (TCP connect scan) numa lista de portas e reporta quais
+# responderam abertas — nada de pacote raw, só socket.connect_ex comum
 class PortScan(Tool):
     name = "port_scan"
     risk = Risk.ACTIVE
@@ -78,6 +81,8 @@ class PortScan(Tool):
         return {"host": host, "open_ports": open_ports, "scanned": len(ports)}
 
 
+# Faz um GET simples e extrai status, cabeçalhos (server, x-powered-by)
+# e o <title> da página — uma "impressão digital" rápida do alvo
 class HTTPFingerprint(Tool):
     name = "http_fingerprint"
     risk = Risk.ACTIVE

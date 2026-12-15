@@ -27,11 +27,14 @@ from ciby.tools import OSINT_TOOLS, RECON_TOOLS, REGISTRY
 from ciby.tools.external import GobusterDir, NmapScan, NucleiScan
 
 
+# Garante que -c/--config foi passado antes de qualquer comando que precise dele
 def _require_config(args) -> None:
     if not getattr(args, "config", None):
         raise CibyError("Este comando exige -c/--config (arquivo de engagement).")
 
 
+# Carrega a config e monta a Engagement com a política de aprovação certa
+# (--dry-run nega tudo só auditando, --yes auto-aprova ações ativas, padrão pede confirmação na CLI)
 def _build_engagement(args) -> Engagement:
     _require_config(args)
     config = load_config(args.config)
@@ -47,6 +50,7 @@ def _build_engagement(args) -> Engagement:
     return Engagement.from_config(config, approvals=pol)
 
 
+# Comando 'scope-check': só testa se um alvo está dentro do escopo, sem rodar nada
 def cmd_scope_check(args) -> int:
     eng = _build_engagement(args)
     ok = eng.scope.is_in_scope(args.target)
@@ -55,6 +59,7 @@ def cmd_scope_check(args) -> int:
     return 0 if ok else 2
 
 
+# Roda uma lista de ferramentas no mesmo alvo e imprime os resultados como JSON
 def _run_tools(eng, tools, target) -> int:
     results = {}
     for tool in tools:
@@ -70,10 +75,12 @@ def _run_tools(eng, tools, target) -> int:
     return 0
 
 
+# Comando 'recon': roda as ferramentas de reconhecimento no alvo
 def cmd_recon(args) -> int:
     return _run_tools(_build_engagement(args), RECON_TOOLS, args.target)
 
 
+# Comando 'osint': roda as ferramentas de OSINT restritas ao domínio do alvo
 def cmd_osint(args) -> int:
     return _run_tools(_build_engagement(args), OSINT_TOOLS, args.target)
 
@@ -87,6 +94,7 @@ def _docker_runner(args):
     return make_docker_runner(network=getattr(args, "docker_network", None))
 
 
+# Comando 'scan': roda nmap + nuclei (e gobuster se houver wordlist), registrando findings
 def cmd_scan(args) -> int:
     eng = _build_engagement(args)
     # eng.findings já vem pronto de _build_engagement (Engagement.from_config)
@@ -125,6 +133,7 @@ def _require_exploit_confirm(args) -> bool:
     return True
 
 
+# Comando 'exploit-sqli': EXPLORAÇÃO ATIVA de SQLi via sqlmap; exige --confirm + aprovação
 def cmd_exploit_sqli(args) -> int:
     from ciby.tools.exploit import SqlmapScan
 
@@ -152,6 +161,7 @@ def cmd_exploit_sqli(args) -> int:
     return 0
 
 
+# Comando 'exploit-xss': EXPLORAÇÃO ATIVA de XSS refletido; exige --confirm + aprovação
 def cmd_exploit_xss(args) -> int:
     from ciby.tools.exploit import XSSProbe
 
@@ -172,6 +182,7 @@ def cmd_exploit_xss(args) -> int:
     return 0
 
 
+# Comando 'exploit-ssrf': EXPLORAÇÃO ATIVA de SSRF; exige --confirm + aprovação
 def cmd_exploit_ssrf(args) -> int:
     from ciby.tools.exploit import SSRFProbe
 
@@ -192,6 +203,8 @@ def cmd_exploit_ssrf(args) -> int:
     return 0
 
 
+# Comando 'postexploit': PÓS-EXPLORAÇÃO num host já comprometido; exige --confirm +
+# --acknowledge-foothold + aprovação humana
 def cmd_postexploit(args) -> int:
     from ciby.tools.postexploit import PostExploitProbe
 
@@ -227,6 +240,7 @@ def cmd_postexploit(args) -> int:
     return 0
 
 
+# Comando 'vuln-scan': correlaciona produto+versão com CVEs conhecidas via NVD
 def cmd_vuln_scan(args) -> int:
     import os
 
@@ -249,6 +263,7 @@ def cmd_vuln_scan(args) -> int:
     return 0
 
 
+# Comando 'verify-audit': revalida a cadeia de hashes do log de auditoria
 def cmd_verify_audit(args) -> int:
     eng = _build_engagement(args)
     ok = eng.audit.verify()
@@ -256,6 +271,7 @@ def cmd_verify_audit(args) -> int:
     return 0 if ok else 3
 
 
+# Abre o FindingsStore da engagement, a partir do caminho configurado em findings_db
 def _store(args) -> FindingsStore:
     _require_config(args)
     config = load_config(args.config)
@@ -264,6 +280,7 @@ def _store(args) -> FindingsStore:
     return FindingsStore(path)
 
 
+# Comando 'findings-add': registra manualmente um finding no banco da engagement
 def cmd_findings_add(args) -> int:
     store = _store(args)
     fid = store.add(
@@ -282,6 +299,7 @@ def cmd_findings_add(args) -> int:
     return 0
 
 
+# Comando 'findings-list': lista os findings registrados e a contagem por severidade
 def cmd_findings_list(args) -> int:
     store = _store(args)
     for f in store.list():
@@ -292,6 +310,7 @@ def cmd_findings_list(args) -> int:
     return 0
 
 
+# Comando 'report': gera o relatório Markdown final a partir dos findings registrados
 def cmd_report(args) -> int:
     _require_config(args)
     config = load_config(args.config)
@@ -321,6 +340,7 @@ def _nlm_client(args):
     return NotebookLMClient(token)
 
 
+# Comando 'nlm-login': faz o fluxo OAuth do NotebookLM uma vez e salva o token
 def cmd_nlm_login(args) -> int:
     from ciby.integrations.nlm_auth import DEFAULT_TOKEN_PATH, login
 
@@ -329,17 +349,20 @@ def cmd_nlm_login(args) -> int:
     return 0
 
 
+# Comando 'nlm-list': lista os notebooks do NotebookLM do usuário autenticado
 def cmd_nlm_list(args) -> int:
     print(json.dumps(_nlm_client(args).list_notebooks(), indent=2, ensure_ascii=False))
     return 0
 
 
+# Comando 'nlm-sources': lista as fontes já adicionadas a um notebook
 def cmd_nlm_sources(args) -> int:
     srcs = _nlm_client(args).list_sources(args.notebook_id)
     print(json.dumps(srcs, indent=2, ensure_ascii=False))
     return 0
 
 
+# Comando 'nlm-push-report': adiciona uma URL (ex.: relatório publicado) como fonte do notebook
 def cmd_nlm_push_report(args) -> int:
     out = _nlm_client(args).add_web_source(args.notebook_id, args.url)
     print(json.dumps(out, indent=2, ensure_ascii=False))
@@ -356,6 +379,7 @@ def _active_registry(config: dict):
     return build_registry(plugins_dir=resolve_plugins_dir(config))
 
 
+# Comando 'run': dispara o loop de IA (Orchestrator) para um objetivo em linguagem natural
 def cmd_run(args) -> int:
     from ciby.engine.orchestrator import Orchestrator
 
@@ -367,6 +391,7 @@ def cmd_run(args) -> int:
     return 0
 
 
+# Comando 'tools-list': lista as ferramentas disponíveis no registro ativo (nativas + plugins)
 def cmd_tools_list(args) -> int:
     config = load_config(args.config) if getattr(args, "config", None) else {}
     registry = _active_registry(config)
@@ -376,6 +401,7 @@ def cmd_tools_list(args) -> int:
     return 0
 
 
+# Comando 'tool-run': roda qualquer ferramenta do registro pelo nome, com --param chave=valor
 def cmd_tool_run(args) -> int:
     eng = _build_engagement(args)
     config = load_config(args.config)
@@ -408,6 +434,7 @@ def cmd_tool_run(args) -> int:
     return 0
 
 
+# Comando 'studio': sobe o painel web local (FastAPI/uvicorn)
 def cmd_studio(args) -> int:
     try:
         from ciby.studio.app import run_studio
@@ -420,6 +447,7 @@ def cmd_studio(args) -> int:
     return 0
 
 
+# Monta o parser argparse com todos os subcomandos e suas flags
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ciby", description="IA de segurança ofensiva (pentest autorizado)")
     p.add_argument("-c", "--config", help="arquivo de engagement (yaml/json)")
@@ -577,6 +605,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+# Ponto de entrada da CLI: parseia os argumentos e despacha pro comando escolhido
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)

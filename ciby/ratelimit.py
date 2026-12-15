@@ -26,6 +26,8 @@ class RateLimitExceeded(Exception):
     """Levantada quando um alvo estourou o orçamento de ações permitido."""
 
 
+# Limita quantas ações por alvo cabem numa janela de tempo, mais um
+# intervalo mínimo entre ações consecutivas no mesmo alvo
 @dataclass
 class RateLimiter:
     max_actions: int = 30
@@ -34,6 +36,8 @@ class RateLimiter:
     #: função de tempo injetável — testável sem sleep real
     clock: callable = field(default=time.monotonic)
 
+    # Inicializa as estruturas internas: histórico de horários de ação
+    # (_hits) e horário da última ação (_last), por alvo
     def __post_init__(self) -> None:
         self._lock = threading.Lock()
         self._hits: dict[str, list[float]] = {}
@@ -60,12 +64,16 @@ class RateLimiter:
                     "Ação recusada (controle de blast radius)."
                 )
 
+    # Registra que uma ação acabou de rodar neste alvo agora — chamado
+    # depois que a ação roda de verdade, para contar no orçamento seguinte
     def record(self, target: str) -> None:
         now = self.clock()
         with self._lock:
             self._hits.setdefault(target, []).append(now)
             self._last[target] = now
 
+    # Constrói o RateLimiter a partir do bloco "rate_limit:" do
+    # engagement.yaml; devolve None (sem limite) se a seção não existir
     @classmethod
     def from_dict(cls, data: dict | None) -> "RateLimiter | None":
         if not data:

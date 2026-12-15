@@ -56,6 +56,7 @@ class Scope:
     exclude_domains: list[str] = field(default_factory=list)
     exclude_cidrs: list[str] = field(default_factory=list)
 
+    # Constrói o Scope a partir de um dict (bloco "scope:" do engagement.yaml)
     @classmethod
     def from_dict(cls, data: dict) -> "Scope":
         data = data or {}
@@ -68,6 +69,7 @@ class Scope:
 
     # -- consultas ---------------------------------------------------------
 
+    # True se o IP cair em alguma das faixas CIDR dadas
     def _ip_in(self, ip, cidrs: list[str]) -> bool:
         for c in cidrs:
             try:
@@ -78,6 +80,8 @@ class Scope:
                 return True
         return False
 
+    # True se o alvo casar com alguma exclusão (domínio ou IP) — exclusão
+    # sempre vence sobre uma inclusão, mesmo que o alvo também esteja em domains/cidrs
     def is_excluded(self, target: str) -> bool:
         host = _extract_host(target)
         if not host:

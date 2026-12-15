@@ -15,6 +15,7 @@ from enum import Enum
 from pathlib import Path
 
 
+# Severidade de um achado, da mais branda à mais grave
 class Severity(str, Enum):
     INFO = "info"
     LOW = "low"
@@ -24,14 +25,18 @@ class Severity(str, Enum):
 
     @property
     def rank(self) -> int:
+        # Posição numérica na ordem de gravidade — usado para ordenar
+        # findings do mais crítico para o menos crítico no relatório
         order = ["info", "low", "medium", "high", "critical"]
         return order.index(self.value)
 
 
+# Timestamp UTC ISO 8601 usado como created_at de cada finding
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# Uma vulnerabilidade/achado documentado — o que vira linha no relatório
 @dataclass
 class Finding:
     title: str
@@ -47,6 +52,7 @@ class Finding:
     created_at: str = field(default_factory=_now)
 
     def to_row(self) -> dict:
+        # Converte para dict pronto para gravar no SQLite (severity vira string)
         d = asdict(self)
         d["severity"] = self.severity.value
         return d
@@ -77,6 +83,7 @@ class FindingsStore:
     concorrente seguro da mesma conexão entre threads)."""
 
     def __init__(self, path: str | Path):
+        # Abre (ou cria) o banco SQLite e garante que a tabela existe
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
@@ -86,6 +93,7 @@ class FindingsStore:
             self._conn.executescript(_SCHEMA)
             self._conn.commit()
 
+    # Insere um finding novo e devolve o id gerado
     def add(self, finding: Finding) -> int:
         with self._lock:
             cur = self._conn.execute(
@@ -99,6 +107,7 @@ class FindingsStore:
             self._conn.commit()
             return int(cur.lastrowid)
 
+    # Lista todos os findings gravados, ordenados do mais crítico ao menos crítico
     def list(self) -> list[Finding]:
         with self._lock:
             rows = self._conn.execute(
@@ -113,12 +122,14 @@ class FindingsStore:
         out.sort(key=lambda f: f.severity.rank, reverse=True)
         return out
 
+    # Conta quantos findings existem por severidade (usado no resumo do relatório)
     def counts(self) -> dict[str, int]:
         c = {s.value: 0 for s in Severity}
         for f in self.list():
             c[f.severity.value] += 1
         return c
 
+    # Fecha a conexão com o banco
     def close(self) -> None:
         with self._lock:
             self._conn.close()

@@ -22,6 +22,8 @@ class SessionStore:
     def __init__(self, path: str | Path = DEFAULT_SESSION_PATH):
         self.path = Path(path)
 
+    # Grava o texto da config carregada + a flag de auto-aprovação, com
+    # permissão 600 (pode conter dados do contrato/ROE)
     def save(self, config_text: str, *, auto_approve_active: bool = False) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(
@@ -35,6 +37,8 @@ class SessionStore:
         except OSError:
             pass
 
+    # Lê a sessão salva; devolve None se não existir ou estiver corrompida
+    # (nunca levanta exceção — um arquivo quebrado não pode travar o startup)
     def load(self) -> dict[str, Any] | None:
         if not self.path.exists():
             return None
@@ -43,6 +47,7 @@ class SessionStore:
         except (json.JSONDecodeError, OSError):
             return None
 
+    # Apaga a sessão salva (botão "Esquecer esta engagement" no studio)
     def clear(self) -> None:
         try:
             self.path.unlink()

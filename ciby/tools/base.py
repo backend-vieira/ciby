@@ -28,6 +28,7 @@ from ciby.exceptions import ApprovalDenied, AuthorizationError, ScopeViolation
 from ciby.ratelimit import RateLimitExceeded
 
 
+# Resultado de uma execução: sucesso (ok=True + data) ou falha (ok=False + error)
 @dataclass
 class ToolResult:
     tool: str
@@ -37,6 +38,7 @@ class ToolResult:
     error: str | None = None
 
 
+# Classe base de toda ferramenta do ciby — define o choke point em execute()
 class Tool(abc.ABC):
     #: nome estável usado em auditoria e no schema de tool-calling
     name: str = "tool"
@@ -51,6 +53,9 @@ class Tool(abc.ABC):
     def _run(self, target: str, **params: Any) -> dict[str, Any]:
         """Lógica específica. Recebe alvo já validado em escopo."""
 
+    # O ponto único de passagem: toda ação roda SÓ através deste método,
+    # na ordem documentada no topo do arquivo (janela → escopo → rate
+    # limit → alerta de ruído → aprovação → audita → roda → audita resultado)
     def execute(
         self, engagement: Engagement, target: str, **params: Any
     ) -> ToolResult:
@@ -235,9 +240,14 @@ class AutoFindingsTool(Tool):
     (lógica) e ``to_findings`` (resultado → achados).
     """
 
+    # Converte o resultado bruto em uma lista de Finding — por padrão,
+    # nenhum (subclasses sobrescrevem para extrair vulnerabilidades do resultado)
     def to_findings(self, target: str, data: dict[str, Any]) -> list:
         return []
 
+    # Roda a ferramenta normalmente (execute() da classe mãe) e, se deu
+    # certo, grava cada finding encontrado no banco + mostra no console/
+    # caderno/eventos — tudo automático, a subclasse só implementa _run/to_findings
     def execute(self, engagement, target: str, **params: Any) -> ToolResult:
         res = super().execute(engagement, target, **params)
         store = getattr(engagement, "findings", None)

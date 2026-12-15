@@ -30,6 +30,7 @@ _NOISE_LABEL = {"medium": "MÉDIO", "high": "ALTO"}
 _ALERT_ANSI = "\033[1;33m"  # amarelo
 
 
+# True só se a saída for um terminal de verdade e NO_COLOR não estiver setado
 def _color_enabled() -> bool:
     if os.environ.get("NO_COLOR"):
         return False
@@ -39,6 +40,7 @@ def _color_enabled() -> bool:
         return False
 
 
+# Envolve o texto em código de cor ANSI, ou devolve sem cor se desabilitado
 def _c(text: str, code: str) -> str:
     return f"{code}{text}{_RESET}" if _color_enabled() else text
 

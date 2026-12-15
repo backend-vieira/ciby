@@ -19,6 +19,7 @@ from ciby.exceptions import AuthorizationError
 from ciby.scope import Scope
 
 
+# Dados de autorização do pentest (contrato/ROE) — sem isso, nada roda
 @dataclass
 class Authorization:
     authorized: bool = False
@@ -29,6 +30,8 @@ class Authorization:
     contact: str = ""          # ponto de contato autorizado
 
     def validate(self) -> None:
+        # Levanta AuthorizationError se faltar autorização por escrito ou
+        # a referência do contrato/ROE — chamado sempre que a engagement nasce
         if not self.authorized:
             raise AuthorizationError(
                 "Engagement NÃO autorizada (authorized=false). "
@@ -57,6 +60,8 @@ class Authorization:
         return "active"
 
     def check_window(self, today: date | None = None) -> None:
+        # Levanta AuthorizationError se hoje estiver fora da janela
+        # autorizada (antes do início ou depois do fim da engagement)
         status = self.window_status(today)
         if status == "before":
             raise AuthorizationError(
@@ -70,6 +75,8 @@ class Authorization:
             )
 
 
+# A engagement em si: amarra escopo, autorização, auditoria e aprovação —
+# toda ferramenta recebe uma instância desta classe para rodar
 @dataclass
 class Engagement:
     name: str
@@ -87,8 +94,8 @@ class Engagement:
     #: cada passo/alerta/achado/aprovação em tempo real (usado pelo studio)
     events: Any = None
 
+    # Falha cedo: sem autorização ou fora da janela, a engagement nem inicia.
     def __post_init__(self) -> None:
-        # Falha cedo: sem autorização ou fora da janela, a engagement nem inicia.
         self.authorization.validate()
         self.authorization.check_window()
         self.audit.record(
@@ -103,6 +110,9 @@ class Engagement:
             },
         )
 
+    # Constrói a engagement inteira a partir de um dict (YAML/JSON carregado):
+    # escopo, autorização, auditoria, política de aprovação, rate limiter,
+    # caderno de campo e banco de findings — tudo num só lugar
     @classmethod
     def from_config(
         cls,

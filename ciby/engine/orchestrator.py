@@ -36,6 +36,8 @@ Regras invioláveis:
 """
 
 
+# Converte uma Tool do ciby no formato de schema de tool-calling da API da
+# Claude (name/description/input_schema) — o modelo vê exatamente isso
 def _tool_schema(tool: Tool) -> dict[str, Any]:
     return {
         "name": tool.name,
@@ -57,6 +59,9 @@ def _tool_schema(tool: Tool) -> dict[str, Any]:
     }
 
 
+# Roda o loop de tool-calling: manda o objetivo pro modelo, executa cada
+# ferramenta que ele pedir através do MESMO Tool.execute (guardrails
+# continuam valendo), devolve o resultado pro modelo, repete até ele parar
 class Orchestrator:
     def __init__(
         self,
@@ -74,6 +79,9 @@ class Orchestrator:
         # client injetável facilita testes sem chamar a API de verdade.
         self.client = client
 
+    # Roteia uma chamada de ferramenta do modelo para a Tool real,
+    # traduzindo ScopeViolation/ApprovalDenied num dict de erro (o modelo
+    # vê a recusa como resultado, não como exceção — ele precisa reagir a isso)
     def _dispatch(self, name: str, tool_input: dict[str, Any]) -> dict[str, Any]:
         tool = self.tools.get(name)
         if tool is None:
@@ -88,6 +96,8 @@ class Orchestrator:
             return {"error": "approval_denied", "detail": str(exc)}
         return {"ok": result.ok, "data": result.data, "error": result.error}
 
+    # Usa o client injetado (testes), ou importa a SDK anthropic sob demanda
+    # — o resto do ciby funciona sem ela instalada, só 'run' precisa
     def _get_client(self):
         if self.client is not None:
             return self.client

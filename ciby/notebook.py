@@ -20,6 +20,7 @@ _SEV_ICON = {
 }
 
 
+# Hora atual (UTC, HH:MM:SS) usada em cada linha do caderno
 def _ts() -> str:
     return datetime.now(timezone.utc).strftime("%H:%M:%S")
 
@@ -27,6 +28,7 @@ def _ts() -> str:
 class EngagementNotebook:
     """Caderno append-only em Markdown. Thread-safe."""
 
+    # Cria o arquivo Markdown (com cabeçalho) se ainda não existir
     def __init__(self, path: str | Path, engagement_name: str = ""):
         self.path = Path(path)
         self._lock = threading.Lock()
@@ -41,11 +43,15 @@ class EngagementNotebook:
                 encoding="utf-8",
             )
 
+    # Escreve texto no final do arquivo (append-only), protegido por lock
     def _append(self, text: str) -> None:
         with self._lock:
             with self.path.open("a", encoding="utf-8") as fh:
                 fh.write(text)
 
+    # Registra uma linha: qual ferramenta rodou, em qual alvo, com que
+    # risco e o resultado (ok/erro/recusado) — chamado pelo choke point
+    # a cada passo, por isso o caderno cresce ao vivo durante o ataque
     def log_step(
         self, *, tool: str, target: str, risk: str, status: str,
         detail: str = "",
@@ -55,6 +61,8 @@ class EngagementNotebook:
             line += f": {detail}"
         self._append(line + "\n")
 
+    # Registra uma vulnerabilidade encontrada como uma seção destacada
+    # (com CVSS/CWE/descrição/evidência/recomendação, quando disponíveis)
     def log_finding(self, finding: Any) -> None:
         icon = _SEV_ICON.get(finding.severity.value, "⚪")
         block = [
@@ -75,6 +83,8 @@ class EngagementNotebook:
             block.append(f"- **Recomendação:** {finding.recommendation}")
         self._append("\n".join(block) + "\n\n")
 
+    # Registra um alerta de ruído (ação que pode disparar IDS/IPS/WAF/SIEM
+    # do alvo), para ficar visível depois no histórico, não só no terminal
     def log_alert(self, *, tool: str, target: str, noise: str, message: str = "") -> None:
         self._append(
             f"- `{_ts()}` ⚠️ **ALERTA DE RUÍDO** (nível {noise}) — "

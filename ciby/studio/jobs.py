@@ -29,10 +29,13 @@ class JobRunner:
         self._events = events
         self._executor = ThreadPoolExecutor(max_workers=max_workers)
 
+    # Agenda fn() numa thread do pool e devolve um job_id na hora (não
+    # bloqueia); publica job_started/job_finished no barramento de eventos
     def submit(self, name: str, fn: Callable[[], Any]) -> str:
         job_id = uuid.uuid4().hex[:8]
         self._events.publish("job_started", id=job_id, name=name)
 
+        # O que de fato roda na thread de fundo
         def _run() -> None:
             try:
                 result = fn()
@@ -49,5 +52,6 @@ class JobRunner:
         self._executor.submit(_run)
         return job_id
 
+    # Encerra o pool sem esperar os jobs em andamento nem cancelá-los
     def shutdown(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=False)

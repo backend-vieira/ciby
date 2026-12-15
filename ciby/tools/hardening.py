@@ -38,6 +38,8 @@ _WEAK_TLS_VERSIONS = [
 ]
 
 
+# Faz um handshake TLS normal e devolve a versão de protocolo negociada
+# (ex.: "TLSv1.3") — o que o servidor usaria numa conexão comum
 def _negotiated_protocol(host: str, port: int, timeout: float = 8.0) -> str | None:
     ctx = ssl.create_default_context()
     with socket.create_connection((host, port), timeout=timeout) as sock:
@@ -45,6 +47,8 @@ def _negotiated_protocol(host: str, port: int, timeout: float = 8.0) -> str | No
             return tls.version()
 
 
+# Conecta via TLS, lê o certificado apresentado e calcula quantos dias
+# faltam até a data de expiração (negativo = já expirado)
 def _cert_days_to_expiry(host: str, port: int, timeout: float = 8.0) -> int | None:
     ctx = ssl.create_default_context()
     with socket.create_connection((host, port), timeout=timeout) as sock:
@@ -57,6 +61,8 @@ def _cert_days_to_expiry(host: str, port: int, timeout: float = 8.0) -> int | No
     return (expiry - datetime.datetime.utcnow()).days
 
 
+# Força o handshake a usar só uma versão específica de TLS (ex.: TLSv1.0)
+# e vê se o servidor aceita — True significa que a versão fraca ainda está ligada
 def _accepts_weak_tls(host: str, port: int, version, timeout: float = 8.0) -> bool:
     if version is None:
         return False
@@ -76,6 +82,7 @@ def _accepts_weak_tls(host: str, port: int, version, timeout: float = 8.0) -> bo
         return False
 
 
+# Checa TLS fraco (1.0/1.1 ainda aceito) e proximidade da expiração do certificado
 class TLSConfigCheck(AutoFindingsTool):
     name = "tls_config_check"
     risk = Risk.PASSIVE  # handshakes TLS normais, nenhum payload de aplicação
@@ -85,6 +92,8 @@ class TLSConfigCheck(AutoFindingsTool):
         "e quantos dias faltam para o certificado expirar — OWASP A04:2025."
     )
 
+    # Pula alvos não-HTTPS; para os demais, testa cada versão fraca de TLS,
+    # lê a validade do certificado e a versão negociada normalmente
     def _run(self, target: str, **params: Any) -> dict[str, Any]:
         scheme, host, port, _path = _split_url(target)
         if scheme != "https":
@@ -112,6 +121,8 @@ class TLSConfigCheck(AutoFindingsTool):
             "cert_days_to_expiry": days_to_expiry, "cert_error": cert_error,
         }
 
+    # Um Finding HIGH por versão fraca de TLS aceita, mais um Finding de
+    # certificado expirado (CRITICAL) ou expirando em menos de 30 dias (HIGH)
     def to_findings(self, target: str, data: dict[str, Any]) -> list[Finding]:
         host = _extract_host(target)
         out = []
@@ -153,6 +164,7 @@ _SCRIPT_SRC_RE = re.compile(
 _INTEGRITY_RE = re.compile(r'\bintegrity=', re.IGNORECASE)
 
 
+# Procura <script> carregados de outro domínio sem o atributo 'integrity'
 class SRICheck(AutoFindingsTool):
     name = "sri_check"
     risk = Risk.PASSIVE  # só lê o HTML normal da página
@@ -162,6 +174,8 @@ class SRICheck(AutoFindingsTool):
         "'integrity' (Subresource Integrity) — OWASP A08:2025."
     )
 
+    # Varre a página por tags <script src="...">, resolve a URL completa
+    # e marca as que vêm de outro domínio E não têm 'integrity'
     def _run(self, target: str, **params: Any) -> dict[str, Any]:
         res = http_request(target)
         own_host = _extract_host(res["url"])
@@ -177,6 +191,7 @@ class SRICheck(AutoFindingsTool):
                 missing.append(src)
         return {"url": res["url"], "cross_origin_scripts_missing_integrity": missing}
 
+    # Um Finding MEDIUM por script de terceiro sem 'integrity'
     def to_findings(self, target: str, data: dict[str, Any]) -> list[Finding]:
         host = _extract_host(target)
         out = []
@@ -220,6 +235,7 @@ _ERROR_SIGNATURES = [
 _PROBES = ["?__ciby_probe=%00", "?id=ciby_nao_e_um_numero", "/%2e%2e%2f%2e%2e"]
 
 
+# Envia entradas inesperadas e procura assinaturas de stack trace na resposta
 class ErrorDisclosureProbe(AutoFindingsTool):
     name = "error_disclosure_probe"
     risk = Risk.ACTIVE  # envia requisições fora do fluxo normal da aplicação
@@ -231,6 +247,9 @@ class ErrorDisclosureProbe(AutoFindingsTool):
         "— OWASP A10:2025."
     )
 
+    # Testa cada probe da lista _PROBES (parâmetro nulo, tipo inválido,
+    # path incomum) e procura na resposta alguma assinatura de erro
+    # verboso conhecida (_ERROR_SIGNATURES)
     def _run(self, target: str, **params: Any) -> dict[str, Any]:
         scheme, host, port, path = _split_url(target)
         results = []
@@ -250,6 +269,7 @@ class ErrorDisclosureProbe(AutoFindingsTool):
             })
         return {"results": results}
 
+    # Um Finding MEDIUM por probe cuja resposta vazou stack trace
     def to_findings(self, target: str, data: dict[str, Any]) -> list[Finding]:
         host = _extract_host(target)
         out = []

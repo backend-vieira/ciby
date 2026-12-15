@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
+# Um evento publicado no barramento: um tipo (kind) + dados livres (data)
 @dataclass(frozen=True)
 class Event:
     kind: str
@@ -31,6 +32,7 @@ class EventBus:
         self._ids = itertools.count(1)
 
     def publish(self, kind: str, **data: Any) -> None:
+        # Cria o evento e entrega uma cópia na fila de cada assinante atual
         ev = Event(kind=kind, data=data)
         with self._lock:
             subs = list(self._subscribers.values())
@@ -38,6 +40,8 @@ class EventBus:
             q.put(ev)
 
     def subscribe(self) -> tuple[int, "queue.Queue[Event]"]:
+        # Registra um novo assinante com sua própria fila e devolve
+        # (id do assinante, fila) — o id serve para desinscrever depois
         sid = next(self._ids)
         q: "queue.Queue[Event]" = queue.Queue()
         with self._lock:
@@ -45,5 +49,6 @@ class EventBus:
         return sid, q
 
     def unsubscribe(self, sid: int) -> None:
+        # Remove o assinante; eventos publicados depois disso não chegam mais nele
         with self._lock:
             self._subscribers.pop(sid, None)
