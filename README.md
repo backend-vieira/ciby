@@ -50,6 +50,7 @@ então os trilhos valem para humano e IA igualmente.
 | `ciby/tools/postexploit.py` | Pós-exploração (assumed breach): privesc/persistência/lateral, allowlist fixa, nunca comando arbitrário |
 | `ciby/tools/webchecks.py` | Configuração web e controle de acesso: cabeçalhos de segurança, flags de cookie, exposição de `.git`/`.env`/backup, CORS mal configurado — OWASP A01/A02:2025 |
 | `ciby/tools/supplychain.py` | Dependências vulneráveis (requirements.txt/package.json) correlacionadas via OSV.dev — OWASP A03:2025 |
+| `ciby/tools/hardening.py` | TLS fraco/certificado, scripts de terceiro sem Subresource Integrity, vazamento de stack trace — OWASP A04/A08/A10:2025 |
 | `ciby/ratelimit.py` | Rate limiting / controle de blast radius por alvo (opt-in via config) |
 | `ciby/report_pdf.py` | Relatório em PDF (mesma estrutura do Markdown), via reportlab |
 | `ciby/engine/orchestrator.py` | Loop de tool-calling com a API da Claude |
@@ -152,6 +153,9 @@ ainda não tinham ferramenta dedicada:
 | `ssti_probe` | A05 — Injeção | **intrusivo** | médio |
 | `command_injection_probe` | A05 — Injeção | **intrusivo** | alto |
 | `dependency_scan` | A03 — Falhas na Cadeia de Suprimentos | passivo | baixo |
+| `tls_config_check` | A04 — Falhas Criptográficas | passivo | baixo |
+| `sri_check` | A08 — Integridade de Software e Dados | passivo | baixo |
+| `error_disclosure_probe` | A10 — Manuseio de Condições Excepcionais | ativo | baixo |
 
 `ssti_probe` injeta expressões aritméticas de engines comuns (Jinja2/Twig,
 FreeMarker, ERB, Velocity) num parâmetro e confirma que o resultado foi
@@ -165,6 +169,22 @@ aprovação humana obrigatória de `exploit.py` se aplica, sem exceção.
 freeze", ou o bloco `dependencies`/`devDependencies` de um `package.json`) e
 consulta [OSV.dev](https://osv.dev/) em lote para cada pacote+versão — sem
 tocar o alvo, por isso é `Risk.PASSIVE`.
+
+`tls_config_check` faz handshakes TLS normais (nenhum payload de aplicação)
+para checar se o servidor ainda aceita TLS 1.0/1.1 e quantos dias faltam
+para o certificado expirar. `sri_check` lê o HTML normal da página e lista
+`<script>` de outro domínio sem atributo `integrity` — se o CDN/terceiro for
+comprometido, o código injetado roda sem checagem. `error_disclosure_probe`
+manda algumas requisições com entrada inesperada (parâmetro nulo, tipo
+inválido) e confere se a resposta vaza stack trace em vez de falhar de
+forma controlada; por sair do fluxo normal da aplicação é `Risk.ACTIVE`.
+
+As categorias A06 (Design Inseguro), A07 (Falhas de Autenticação) e A09
+(Falhas de Registro e Alerta) ficam de fora de propósito: só dá pra avaliar
+com contexto que um scanner externo não tem (fluxo de login real, o que o
+sistema de log do cliente de fato grava/alerta, decisões de arquitetura) —
+testar "de fora" nelas tende a virar ruído ou vulnerar o escopo sem
+necessidade (ex.: tentativa de login é força bruta de credencial).
 
 ## Plugins — ferramentas novas sem reescrever a arquitetura
 
@@ -305,13 +325,17 @@ python -m ciby.cli -c engagement.yaml exploit-sqli "https://app.acme.example/bus
 python -m ciby.cli -c engagement.yaml exploit-xss "https://app.acme.example/busca?q=1" --param q --confirm
 python -m ciby.cli -c engagement.yaml exploit-ssrf "https://app.acme.example/fetch?url=1" --param url --confirm
 
-# 4e2. Checagens OWASP Top 10:2025 (A01/A02/A05/A03) via `tool-run` — nativas,
-#      sem precisar de subcomando dedicado. security_headers_check/
-#      cookie_flags_check/git_exposure_check/cors_misconfig_check/
-#      dependency_scan são passivos ou ativos; ssti_probe e
-#      command_injection_probe são INTRUSIVE e exigem --confirm + aprovação.
+# 4e2. Checagens OWASP Top 10:2025 (A01/A02/A03/A04/A05/A08/A10) via
+#      `tool-run` — nativas, sem precisar de subcomando dedicado.
+#      security_headers_check/cookie_flags_check/git_exposure_check/
+#      cors_misconfig_check/dependency_scan/tls_config_check/sri_check são
+#      passivos ou ativos; ssti_probe e command_injection_probe são
+#      INTRUSIVE e exigem --confirm + aprovação.
 python -m ciby.cli -c engagement.yaml tool-run security_headers_check https://app.acme.example/
 python -m ciby.cli -c engagement.yaml tool-run git_exposure_check https://app.acme.example/
+python -m ciby.cli -c engagement.yaml tool-run tls_config_check https://app.acme.example/
+python -m ciby.cli -c engagement.yaml tool-run sri_check https://app.acme.example/
+python -m ciby.cli -c engagement.yaml tool-run error_disclosure_probe https://app.acme.example/busca
 python -m ciby.cli -c engagement.yaml tool-run ssti_probe "https://app.acme.example/render?name=x" --param param=name --confirm
 python -m ciby.cli -c engagement.yaml tool-run dependency_scan https://app.acme.example/ \
     --param format=requirements --param manifest="$(cat requirements.txt)"
@@ -424,5 +448,11 @@ python -m ciby.cli nlm-push-report <notebook_id> https://.../relatorio.html
       configurado (A01), SSTI e command injection sob gate intrusivo (A05),
       e dependências vulneráveis via OSV.dev (A03) — `ciby/tools/webchecks.py`
       e `ciby/tools/supplychain.py`
+- [x] Hardening adicional OWASP Top 10:2025: TLS fraco/certificado
+      expirando (A04), scripts de terceiro sem Subresource Integrity (A08),
+      vazamento de stack trace em erro (A10) — `ciby/tools/hardening.py`.
+      A06 (Design Inseguro), A07 (Falhas de Autenticação) e A09 (Registro e
+      Alerta) ficam fora de propósito: não dá pra testar de fora com
+      segurança sem conhecer o fluxo de login/log do cliente
 - [ ] Modo agente com fases (recon → enum → exploit → report), orquestrando
       as 6 fases automaticamente a partir de um objetivo em linguagem natural

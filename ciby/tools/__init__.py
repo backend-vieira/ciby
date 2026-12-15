@@ -6,6 +6,9 @@ from ciby.tools.exploit import (
     EXPLOIT_TOOLS,
 )
 from ciby.tools.external import GobusterDir, NmapScan, NucleiScan, SCAN_TOOLS
+from ciby.tools.hardening import (
+    ErrorDisclosureProbe, SRICheck, TLSConfigCheck, HARDENING_TOOLS,
+)
 from ciby.tools.osint import DomainBreachCheck, SubdomainEnum, OSINT_TOOLS
 from ciby.tools.postexploit import PostExploitProbe, POSTEXPLOIT_TOOLS
 from ciby.tools.recon import DNSLookup, HTTPFingerprint, PortScan
@@ -17,15 +20,15 @@ from ciby.tools.webchecks import (
 )
 
 # Registro central: recon + osint + scanners + vulns + exploit + postexploit
-# + webchecks + supplychain. CLI/IA expõem tudo, mas Risk.INTRUSIVE
-# (exploit/postexploit) garante que nenhuma chamada roda sem aprovação
-# humana explícita.
+# + webchecks + supplychain + hardening. CLI/IA expõem tudo, mas
+# Risk.INTRUSIVE (exploit/postexploit) garante que nenhuma chamada roda sem
+# aprovação humana explícita.
 RECON_TOOLS = [DNSLookup(), PortScan(), HTTPFingerprint()]
 REGISTRY: dict[str, Tool] = {
     t.name: t
     for t in RECON_TOOLS + OSINT_TOOLS + SCAN_TOOLS + VULN_TOOLS
             + EXPLOIT_TOOLS + POSTEXPLOIT_TOOLS + WEBCHECK_TOOLS
-            + SUPPLYCHAIN_TOOLS
+            + SUPPLYCHAIN_TOOLS + HARDENING_TOOLS
 }
 
 __all__ = [
@@ -62,4 +65,8 @@ __all__ = [
     "SUPPLYCHAIN_TOOLS",
     "SSTIProbe",
     "CommandInjectionProbe",
+    "TLSConfigCheck",
+    "SRICheck",
+    "ErrorDisclosureProbe",
+    "HARDENING_TOOLS",
 ]
