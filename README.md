@@ -46,8 +46,10 @@ então os trilhos valem para humano e IA igualmente.
 | `ciby/tools/osint.py` | OSINT restrito ao escopo (subdomínios via CT, vazamentos do domínio) |
 | `ciby/tools/external.py` | Scanners de pentest (nmap, nuclei, gobuster) com segurança embutida |
 | `ciby/tools/vulnscan.py` | Correlação de serviços (nmap) com CVEs conhecidos (NVD) |
-| `ciby/tools/exploit.py` | Exploração ativa (sqlmap, XSS, SSRF). Sempre `Risk.INTRUSIVE` — aprovação humana obrigatória, sem exceção |
+| `ciby/tools/exploit.py` | Exploração ativa (sqlmap, XSS, SSRF, SSTI, command injection). Sempre `Risk.INTRUSIVE` — aprovação humana obrigatória, sem exceção |
 | `ciby/tools/postexploit.py` | Pós-exploração (assumed breach): privesc/persistência/lateral, allowlist fixa, nunca comando arbitrário |
+| `ciby/tools/webchecks.py` | Configuração web e controle de acesso: cabeçalhos de segurança, flags de cookie, exposição de `.git`/`.env`/backup, CORS mal configurado — OWASP A01/A02:2025 |
+| `ciby/tools/supplychain.py` | Dependências vulneráveis (requirements.txt/package.json) correlacionadas via OSV.dev — OWASP A03:2025 |
 | `ciby/ratelimit.py` | Rate limiting / controle de blast radius por alvo (opt-in via config) |
 | `ciby/report_pdf.py` | Relatório em PDF (mesma estrutura do Markdown), via reportlab |
 | `ciby/engine/orchestrator.py` | Loop de tool-calling com a API da Claude |
@@ -134,6 +136,35 @@ As ferramentas de OSINT operam sobre o **domínio do cliente** (que passa pela
 cerca de escopo), nunca sobre uma pessoa física. **Não há** busca por CPF, nome
 ou telefone de indivíduos: isso é vigilância, não pentest, e está fora do projeto
 por decisão de design e por conformidade com a LGPD.
+
+### Checagens derivadas do OWASP Top 10:2025
+
+`ciby/tools/webchecks.py` e `ciby/tools/supplychain.py` implementam as
+categorias do [OWASP Top 10:2025](https://top10.owasp.org/2025/pt-BR/) que
+ainda não tinham ferramenta dedicada:
+
+| Ferramenta | Categoria OWASP | Risco | Ruído |
+|---|---|---|---|
+| `security_headers_check` | A02 — Configuração Insegura | passivo | baixo |
+| `cookie_flags_check` | A02 — Configuração Insegura | passivo | baixo |
+| `git_exposure_check` | A01 — Controle de Acesso Quebrado | ativo | médio |
+| `cors_misconfig_check` | A01 — Controle de Acesso Quebrado | ativo | baixo |
+| `ssti_probe` | A05 — Injeção | **intrusivo** | médio |
+| `command_injection_probe` | A05 — Injeção | **intrusivo** | alto |
+| `dependency_scan` | A03 — Falhas na Cadeia de Suprimentos | passivo | baixo |
+
+`ssti_probe` injeta expressões aritméticas de engines comuns (Jinja2/Twig,
+FreeMarker, ERB, Velocity) num parâmetro e confirma que o resultado foi
+*calculado* pelo servidor, não só refletido. `command_injection_probe` é
+cego por tempo: injeta `sleep N` em variantes de shell e mede o atraso
+contra uma linha de base — o único efeito colateral é esse atraso, nunca um
+comando arbitrário de verdade. Ambos são `Risk.INTRUSIVE`: a mesma regra de
+aprovação humana obrigatória de `exploit.py` se aplica, sem exceção.
+
+`dependency_scan` lê um manifest (`requirements.txt` no formato "pip
+freeze", ou o bloco `dependencies`/`devDependencies` de um `package.json`) e
+consulta [OSV.dev](https://osv.dev/) em lote para cada pacote+versão — sem
+tocar o alvo, por isso é `Risk.PASSIVE`.
 
 ## Plugins — ferramentas novas sem reescrever a arquitetura
 
@@ -274,6 +305,17 @@ python -m ciby.cli -c engagement.yaml exploit-sqli "https://app.acme.example/bus
 python -m ciby.cli -c engagement.yaml exploit-xss "https://app.acme.example/busca?q=1" --param q --confirm
 python -m ciby.cli -c engagement.yaml exploit-ssrf "https://app.acme.example/fetch?url=1" --param url --confirm
 
+# 4e2. Checagens OWASP Top 10:2025 (A01/A02/A05/A03) via `tool-run` — nativas,
+#      sem precisar de subcomando dedicado. security_headers_check/
+#      cookie_flags_check/git_exposure_check/cors_misconfig_check/
+#      dependency_scan são passivos ou ativos; ssti_probe e
+#      command_injection_probe são INTRUSIVE e exigem --confirm + aprovação.
+python -m ciby.cli -c engagement.yaml tool-run security_headers_check https://app.acme.example/
+python -m ciby.cli -c engagement.yaml tool-run git_exposure_check https://app.acme.example/
+python -m ciby.cli -c engagement.yaml tool-run ssti_probe "https://app.acme.example/render?name=x" --param param=name --confirm
+python -m ciby.cli -c engagement.yaml tool-run dependency_scan https://app.acme.example/ \
+    --param format=requirements --param manifest="$(cat requirements.txt)"
+
 # 4f. Pós-exploração (assumed breach) — SOBRE UM HOST JÁ COMPROMETIDO (foothold).
 #     Comandos FIXOS somente-leitura (allowlist); nunca comando arbitrário.
 #     Exige --confirm E --acknowledge-foothold, além da aprovação humana.
@@ -377,5 +419,10 @@ python -m ciby.cli nlm-push-report <notebook_id> https://.../relatorio.html
 - [x] Sessão do studio persistida (`ciby/studio/session.py`): a engagement
       carregada volta sozinha ao reabrir `ciby studio` ou a aba do navegador
       — "de onde você parou"; `~/.ciby/studio_session.json` (permissão 600)
+- [x] Checagens derivadas do OWASP Top 10:2025: cabeçalhos de segurança e
+      flags de cookie (A02), exposição de `.git`/`.env`/backup e CORS mal
+      configurado (A01), SSTI e command injection sob gate intrusivo (A05),
+      e dependências vulneráveis via OSV.dev (A03) — `ciby/tools/webchecks.py`
+      e `ciby/tools/supplychain.py`
 - [ ] Modo agente com fases (recon → enum → exploit → report), orquestrando
       as 6 fases automaticamente a partir de um objetivo em linguagem natural
