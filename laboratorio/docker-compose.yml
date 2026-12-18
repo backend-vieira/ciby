@@ -1,0 +1,52 @@
+# Laboratório de pentest do ciby.
+# Todas as portas ficam presas em 127.0.0.1: só o seu computador acessa.
+# NUNCA exponha estes serviços na internet: eles são vulneráveis de propósito.
+
+name: ciby-lab
+
+services:
+  # Loja online cheia de falhas (OWASP Top 10), com placar de desafios.
+  juice-shop:
+    image: bkimminich/juice-shop
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
+
+  # DVWA: aplicação PHP com níveis de dificuldade (SQLi, XSS, upload, etc.).
+  dvwa:
+    image: ghcr.io/digininja/dvwa:latest
+    environment:
+      - DB_SERVER=dvwa-db
+    depends_on:
+      - dvwa-db
+    ports:
+      - "127.0.0.1:4280:80"
+    restart: unless-stopped
+
+  dvwa-db:
+    image: docker.io/library/mariadb:10
+    environment:
+      - MYSQL_ROOT_PASSWORD=dvwa
+      - MYSQL_DATABASE=dvwa
+      - MYSQL_USER=dvwa
+      - MYSQL_PASSWORD=p@ssw0rd
+    restart: unless-stopped
+
+  # Site mal configurado de propósito, para treinar com o próprio ciby:
+  # .git e .env expostos, versão do servidor visível, sem cabeçalhos de segurança.
+  site-vulneravel:
+    image: nginx:alpine
+    volumes:
+      - ./site-vulneravel/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./site-vulneravel/html:/usr/share/nginx/html:ro
+    ports:
+      - "127.0.0.1:8080:80"
+    restart: unless-stopped
+
+  # Redis sem senha: um erro comum que vira invasão em servidores reais.
+  redis-aberto:
+    image: redis:7-alpine
+    command: ["redis-server", "--protected-mode", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    restart: unless-stopped

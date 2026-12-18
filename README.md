@@ -70,6 +70,15 @@ O comando termina com código `1` se encontrar algo de severidade **alta** ou **
 Total: 4 achado(s) (1 critica, 1 media, 1 baixa, 1 info)
 ```
 
+## Laboratório
+
+A pasta [`laboratorio/`](laboratorio/) tem um laboratório pronto com Docker (Juice Shop, DVWA, um site mal configurado e um Redis sem senha), um roteiro de exercícios e uma lista de vídeos.
+
+```bash
+cd laboratorio && docker compose up -d
+python3 -m ciby completo http://localhost:8080
+```
+
 ## Onde praticar de forma legal
 
 - [PortSwigger Web Security Academy](https://portswigger.net/web-security)
