@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ciby"
+version = "1.0.0"
+description = "Ferramenta simples de pentest: portas, cabeçalhos HTTP, TLS e arquivos expostos"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+
+[project.scripts]
+ciby = "ciby.cli:main"
+
+[tool.setuptools]
+packages = ["ciby"]
