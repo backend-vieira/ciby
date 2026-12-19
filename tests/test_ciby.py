@@ -5,7 +5,7 @@ import socket
 import threading
 import unittest
 
-from ciby import cabecalhos, diretorios, portas, relatorio
+from ciby import cabecalhos, diretorios, painel, portas, relatorio
 from ciby.achado import Achado
 from ciby.cli import main
 from ciby.http_util import Resposta
@@ -108,6 +108,15 @@ class TestUnidades(unittest.TestCase):
         md = relatorio.markdown("exemplo.com", [Achado("tls", "alta", "Teste | pipe", "a|b")])
         self.assertIn("| Alta | 1 |", md)
         self.assertIn("Teste \\| pipe", md)
+
+    def test_painel_escapa_conteudo_do_alvo(self):
+        html = painel.gerar("alvo", [Achado("portas", "info", "Porta 80", "Banner: </script><script>alert(1)</script>")])
+        self.assertNotIn("<script>alert(1)", html)
+        self.assertEqual(html.count("</script>"), 2)  # só os dois scripts do próprio painel
+
+    def test_nota_risco(self):
+        self.assertEqual(painel.nota_risco([]), 0)
+        self.assertEqual(painel.nota_risco([Achado("x", "critica", "y")] * 10), 100)
 
     def test_severidade_invalida(self):
         with self.assertRaises(ValueError):

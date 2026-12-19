@@ -52,7 +52,7 @@ ciby diretorios https://seusite.com.br -w minha_lista.txt --atraso 0.2
 ciby completo https://seusite.com.br -o relatorio.md
 ```
 
-Opções úteis em todos os comandos: `--json`, `-o arquivo.md|.json`, `--timeout 5`, `--sem-cor`.
+Opções úteis em todos os comandos: `--json`, `-o arquivo.html|.md|.json`, `--timeout 5`, `--sem-cor`.
 
 O comando termina com código `1` se encontrar algo de severidade **alta** ou **crítica**, então dá para usar em pipelines de CI.
 
@@ -69,6 +69,16 @@ O comando termina com código `1` se encontrar algo de severidade **alta** ou **
 
 Total: 4 achado(s) (1 critica, 1 media, 1 baixa, 1 info)
 ```
+
+## Painel
+
+Salve com `-o` e a extensão `.html` para gerar um painel interativo:
+
+```bash
+ciby completo https://seusite.com.br -o painel.html
+```
+
+Abra o arquivo no navegador. Ele mostra uma nota de risco de 0 a 100, a contagem por gravidade, um gráfico por módulo, busca, filtros e um botão para imprimir ou salvar em PDF. É um único arquivo, funciona sem internet e tem tema claro e escuro. Veja um exemplo em [`exemplos/painel-exemplo.html`](exemplos/painel-exemplo.html), gerado contra o site vulnerável do laboratório.
 
 ## Laboratório
 

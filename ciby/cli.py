@@ -4,7 +4,7 @@ import argparse
 import sys
 from urllib.parse import urlparse
 
-from . import __version__, cabecalhos, diretorios, portas, relatorio, tls
+from . import __version__, cabecalhos, diretorios, painel, portas, relatorio, tls
 from .achado import Achado
 from .http_util import normalizar_url
 
@@ -43,7 +43,7 @@ def criar_parser() -> argparse.ArgumentParser:
     def comuns(sp):
         sp.add_argument("--timeout", type=float, default=5.0, help="tempo limite por conexão (s)")
         sp.add_argument("--json", action="store_true", help="imprime o resultado em JSON")
-        sp.add_argument("-o", "--saida", help="salva relatório (.md ou .json)")
+        sp.add_argument("-o", "--saida", help="salva relatório: .html (painel), .md ou .json")
         sp.add_argument("--sem-cor", action="store_true", help="desativa cores no terminal")
 
     sp = sub.add_parser("portas", help="escaneia portas TCP abertas")
@@ -113,8 +113,12 @@ def main(argv=None) -> int:
         relatorio.imprimir(achados, cor=False if args.sem_cor else None)
 
     if args.saida:
-        conteudo = (relatorio.json_texto(alvo, achados) if args.saida.endswith(".json")
-                    else relatorio.markdown(alvo, achados))
+        if args.saida.endswith(".json"):
+            conteudo = relatorio.json_texto(alvo, achados)
+        elif args.saida.endswith((".html", ".htm")):
+            conteudo = painel.gerar(alvo, achados)
+        else:
+            conteudo = relatorio.markdown(alvo, achados)
         with open(args.saida, "w", encoding="utf-8") as f:
             f.write(conteudo)
         print(f"\nRelatório salvo em {args.saida}", file=sys.stderr)
